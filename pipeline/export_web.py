@@ -99,10 +99,16 @@ def lineup(teams: list[dict], players: dict[str, list[dict]]) -> dict[str, list[
     if not path.exists():
         return {}
     ids = {normalize_name(t["name"]): t["id"] for t in teams}
+
+    def flat(name: str) -> str:
+        return re.sub(r"\s", "", normalize_name(name))
+
     out: dict[str, list[str | None]] = {}
     for r in read_csv(path):
         team_id = ids[normalize_name(r["university"])]
-        found = [p["id"] for p in players[team_id] if person_key(p["name"]) == person_key(r["runner"])]
+        # 姓と名の間の空白はあってもなくてもよい
+        found = [p["id"] for p in players[team_id]
+                 if person_key(p["name"]) == person_key(r["runner"]) or flat(p["name"]) == flat(r["runner"])]
         if len(found) != 1:
             raise ValueError(f"16名エントリーにいない選手: {r['university']} {r['runner']}")
         out.setdefault(team_id, [None] * 10)[int(r["section"]) - 1] = found[0]

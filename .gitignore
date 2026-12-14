@@ -17,8 +17,5 @@ web/dist/
 .DS_Store
 Thumbs.db
 
-# 学生の氏名・記録を含む配信用データ。公開の可否を確認するまで git に入れない
-web/public/data/*.json
-
 # ローカルのツール設定
 .claude/
