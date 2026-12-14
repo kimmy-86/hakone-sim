@@ -25,9 +25,10 @@ cd web && npm test && npm run build
 
 ```
 uv run python -m pipeline.fetch
-uv run python -m pipeline.parse_results
+uv run python -m pipeline.build_dataset
 ```
 
+`build_dataset` は区間成績の読み取り、エントリーPDFの抽出、結合をまとめて行う。
 初回は、食い違いのあった大学のページを取るために上の2つをもう一度実行する。
 
 モデルのコマンドと、区間エントリー・当日変更の取り込み手順は各フェーズで追記する。

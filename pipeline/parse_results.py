@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import csv
 import re
 import sys
 import unicodedata
@@ -17,7 +16,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
 
-from pipeline.common import INTERIM, TRAIN_EDITIONS, day_of, interim_dir, normalize_name, parse_time, raw_dir
+from pipeline.common import INTERIM, TRAIN_EDITIONS, day_of, interim_dir, normalize_name, parse_time, raw_dir, write_csv
 from pipeline.fetch import university_ids
 
 OPEN_TEAM = "関東学生連合"
@@ -310,14 +309,6 @@ def reconcile_totals(edition: int, results: list[dict], wiki: list[list[dict]], 
                     "notes": "公式の区間ページに行がない。選手名・学年・順位は Wikipedia、タイムは公式の合計との差で確認",
                 })
     results.sort(key=lambda r: (r["section"], r["section_rank"] or 99))
-
-
-def write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
 
 
 def main() -> int:
