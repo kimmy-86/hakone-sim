@@ -2,16 +2,17 @@
  * 「みんなの保存」の受け口。Google スプレッドシートの「拡張機能 > Apps Script」に貼り付けて
  * ウェブアプリとして公開する（手順は README）。
  * 保存するのは、名前・日時・予想の中身（選手の番号とタイム）だけ。
+ *
+ * 次の指定で、このスクリプトが触れるのを貼り付け先のスプレッドシート1つだけにする。
+ * @OnlyCurrentDoc
  */
 
-// 仲間内だけで使うための合言葉。必ず自分の言葉に変える（このファイルを公開リポジトリに書き戻さない）
-const PASSPHRASE = "ここを変える";
+// 合言葉はない。サイトを開いた人は誰でも一覧を見て追加できる
 const MAX_ROWS = 300;
 
 function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
-    if (body.pass !== PASSPHRASE) return reply({ ok: false, error: "合言葉が違います" });
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
 
     if (body.action === "list") {

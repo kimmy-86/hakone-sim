@@ -7,8 +7,6 @@ import { decode, encode, HASH_PREFIX } from "../scenario";
 import { storage } from "../store";
 import type { Data, Scenario } from "../types";
 
-const PASS_KEY = "hakone103:pass";
-
 export interface SavesContext {
   data: Data;
   scenario: Scenario;
@@ -84,23 +82,17 @@ export function renderSaves(root: HTMLElement, ctx: SavesContext): void {
       shared.replaceChildren(h("p", { class: "muted" }, "「みんなの保存」はまだ設定されていません。共有するときは「リンク」を送ってください。"));
       return;
     }
-    const pass = storage.get(PASS_KEY) ?? "";
-    const input = h("input", { placeholder: "合言葉", value: pass, "aria-label": "合言葉" });
-    const load = h("button", { onclick: () => { storage.set(PASS_KEY, input.value.trim()); void drawShared(); } }, "一覧を見る");
-    const header = h("div", { class: "row" }, input, load);
-    if (!pass) {
-      shared.replaceChildren(header);
-      return;
-    }
-    shared.replaceChildren(header, h("p", { class: "muted" }, "読み込み中…"));
+    shared.replaceChildren(h("p", { class: "muted" }, "読み込み中…"));
     try {
-      const saves = await listShared(SHARED_URL, pass);
+      const saves = await listShared(SHARED_URL);
       shared.replaceChildren(
-        header,
         saves.length ? h("ul", { class: "saves" }, ...saves.map((s) => item(s))) : h("p", { class: "muted" }, "まだありません。"),
       );
     } catch (error) {
-      shared.replaceChildren(header, h("p", { class: "down" }, error instanceof Error ? error.message : "読み込めませんでした"));
+      shared.replaceChildren(
+        h("p", { class: "down" }, error instanceof Error ? error.message : "読み込めませんでした"),
+        h("button", { onclick: () => void drawShared() }, "もう一度読み込む"),
+      );
     }
   }
 
@@ -121,14 +113,9 @@ export function renderSaves(root: HTMLElement, ctx: SavesContext): void {
     onclick: async () => {
       const saved = current();
       if (!saved) return;
-      const pass = storage.get(PASS_KEY) ?? "";
-      if (!pass) {
-        message.textContent = "先に下の「みんなの保存」で合言葉を入れてください。";
-        return;
-      }
       saveShared.disabled = true;
       try {
-        await postShared(SHARED_URL, pass, saved.name, saved.data);
+        await postShared(SHARED_URL, saved.name, saved.data);
         message.textContent = `「${saved.name}」をみんなの保存に追加しました。`;
         await drawShared();
       } catch (error) {

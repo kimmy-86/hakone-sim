@@ -12,11 +12,11 @@ async function call(url: string, body: Record<string, string>): Promise<Reply> {
   return reply;
 }
 
-export async function listShared(url: string, pass: string): Promise<Saved[]> {
-  const reply = await call(url, { action: "list", pass });
+export async function listShared(url: string): Promise<Saved[]> {
+  const reply = await call(url, { action: "list" });
   return reply.ok ? (reply.saves ?? []).filter(isSaved) : [];
 }
 
-export async function postShared(url: string, pass: string, name: string, data: string): Promise<void> {
-  await call(url, { action: "save", pass, name, data });
+export async function postShared(url: string, name: string, data: string): Promise<void> {
+  await call(url, { action: "save", name, data });
 }
