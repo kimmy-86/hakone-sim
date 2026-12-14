@@ -109,10 +109,10 @@ export function openTimeSheet(data: Data, scenario: Scenario, first: number, cha
   );
 
   dialog.append(
+    h("header", { class: "sheet-head" }, picker, h("button", { class: "primary", onclick: () => { dialog.close(); finish(); } }, "反映して閉じる")),
     h(
       "div",
       { class: "sheet-top" },
-      h("header", { class: "sheet-head" }, picker, h("button", { class: "primary", onclick: () => { dialog.close(); finish(); } }, "反映して閉じる")),
       h(
         "div",
         { class: "shift" },

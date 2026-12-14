@@ -22,8 +22,11 @@ export function renderSimulation(
   const course = data.course;
   const km = cumulativeKm(course);
   const events = buildEvents(course, race);
-  const offset = race.dayEnd[0];
-  const length = race.dayEnd[0] + race.dayEnd[1];
+  // 区間の始まりは先頭がたすきを受けた時刻。終わりは次の区間の始まり(5区と10区は全大学の到着)
+  const sectionStart = (section: number): number => Math.min(...race.teams.map((t) => t.legs[section - 1]!.start));
+  const lastOfDay = (section: number): boolean => section % 5 === 0;
+  const sectionEnd = (section: number): number =>
+    lastOfDay(section) ? race.dayEnd[dayOf(section)] : sectionStart(section + 1);
   if (position.clock > race.dayEnd[position.day]) position.clock = 0;
 
   let playing = false;
@@ -50,11 +53,8 @@ export function renderSimulation(
   let shownJump = -1;
   const play = h("button", { class: "primary" }, "再生");
   const seek = h("input", {
-    type: "range", min: "0", max: String(Math.ceil(length)), step: "1", "aria-label": "再生位置",
-    oninput: () => {
-      const v = Number(seek.value);
-      jump(v > offset ? 1 : 0, v > offset ? v - offset : v);
-    },
+    type: "range", min: "0", step: "1",
+    oninput: () => jump(position.day, sectionStart(shownSection) + Number(seek.value)),
   });
 
   const rows = new Map(
@@ -88,8 +88,12 @@ export function renderSimulation(
     title.textContent = `${day === 0 ? "往路" : "復路"} ${section}区 ${info.from}→${info.to}`;
     clockText.textContent = formatTime(clock);
     leadText.textContent = `先頭 ${(lead.road.km - km[day * 5]!).toFixed(1)}km`;
-    seek.value = String(Math.round(day === 0 ? clock : offset + clock));
     shownSection = section;
+    // シークバーは表示中の区間だけ。右端で次の区間に移らないように1秒手前で止める
+    const start = sectionStart(section);
+    seek.max = String(Math.max(1, Math.ceil(sectionEnd(section) - start) - (lastOfDay(section) ? 0 : 1)));
+    seek.value = String(Math.round(clock - start));
+    seek.setAttribute("aria-label", `${section}区の再生位置`);
     edit.textContent = `✎ ${section}区のタイムを直す`;
     markJump(day === 1 && clock >= race.dayEnd[1] ? 10 : section - 1);
 
@@ -264,8 +268,7 @@ export function renderSimulation(
         "button",
         {
           onclick: () => {
-            const day = dayOf(section);
-            jump(day, Math.min(...race.teams.map((t) => t.legs[section - 1]!.start)));
+            jump(dayOf(section), sectionStart(section));
           },
         },
         `${section}区`,
