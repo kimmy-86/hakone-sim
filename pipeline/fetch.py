@@ -37,6 +37,7 @@ def targets() -> list[tuple[str, Path]]:
         ),
         (f"{OFFICIAL}/_assets/2026/103hakone_yoko1109.pdf", raw_dir(103) / "yoko.pdf"),
         (f"{OFFICIAL}/course/", raw_dir(103) / "course.html"),
+        (f"{OFFICIAL}/record/section-ranking.php", raw_dir(103) / "section_ranking.html"),
     ]
     return out
 
