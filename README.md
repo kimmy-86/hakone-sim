@@ -19,4 +19,15 @@ cd web && npm run dev
 cd web && npm test && npm run build
 ```
 
-データ取得・モデルのコマンドと、区間エントリー・当日変更の取り込み手順は各フェーズで追記する。
+## データ取得
+
+16名エントリーPDFを `data/raw/{回}/entry16.pdf` に置いてから実行する。
+
+```
+uv run python -m pipeline.fetch
+uv run python -m pipeline.parse_results
+```
+
+初回は、食い違いのあった大学のページを取るために上の2つをもう一度実行する。
+
+モデルのコマンドと、区間エントリー・当日変更の取り込み手順は各フェーズで追記する。
