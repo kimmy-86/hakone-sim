@@ -7,6 +7,7 @@ import { buildRace } from "./ui/raceData";
 import { renderResults } from "./ui/results";
 import { renderSaves } from "./ui/savesView";
 import { renderSimulation } from "./ui/sim";
+import { openTimeSheet } from "./ui/timeSheet";
 
 type Tab = "input" | "sim" | "results" | "saves";
 const TABS: [Tab, string][] = [["input", "予想入力"], ["sim", "シミュレーション"], ["results", "結果・共有"], ["saves", "保存一覧"]];
@@ -74,7 +75,11 @@ async function start(app: HTMLElement): Promise<void> {
         h("button", { class: "primary", onclick: () => show("input") }, "予想入力で確認する"),
       );
     } else if (tab === "sim") {
-      leave = renderSimulation(view, data, race);
+      leave = renderSimulation(view, data, race, (section) =>
+        openTimeSheet(data, scenario, section, () => {
+          save(scenario);
+          show("sim");
+        }));
     } else {
       renderResults(view, race, {
         data,

@@ -13,7 +13,12 @@ const SPEEDS = [10, 30, 60, 120];
 /** 画面を切り替えても再生位置を保つ */
 const position = { day: 0 as Day, clock: 0, speed: 60 };
 
-export function renderSimulation(root: HTMLElement, data: Data, race: Race): () => void {
+export function renderSimulation(
+  root: HTMLElement,
+  data: Data,
+  race: Race,
+  editTimes: (section: number) => void,
+): () => void {
   const course = data.course;
   const km = cumulativeKm(course);
   const events = buildEvents(course, race);
@@ -34,6 +39,15 @@ export function renderSimulation(root: HTMLElement, data: Data, race: Race): () 
   const ticker = h("ul", { class: "ticker", "aria-live": "polite" });
   const list = h("ol", { class: "standings" });
   const panel = h("div", { class: "panel" });
+  let shownSection = 1;
+  const edit = h("button", {
+    class: "edit-times",
+    onclick: () => {
+      setPlaying(false);
+      editTimes(shownSection);
+    },
+  });
+  let shownJump = -1;
   const play = h("button", { class: "primary" }, "再生");
   const seek = h("input", {
     type: "range", min: "0", max: String(Math.ceil(length)), step: "1", "aria-label": "再生位置",
@@ -75,6 +89,9 @@ export function renderSimulation(root: HTMLElement, data: Data, race: Race): () 
     clockText.textContent = formatTime(clock);
     leadText.textContent = `先頭 ${(lead.road.km - km[day * 5]!).toFixed(1)}km`;
     seek.value = String(Math.round(day === 0 ? clock : offset + clock));
+    shownSection = section;
+    edit.textContent = `✎ ${section}区のタイムを直す`;
+    markJump(day === 1 && clock >= race.dayEnd[1] ? 10 : section - 1);
 
     map.update(day, current, lead);
 
@@ -121,6 +138,19 @@ export function renderSimulation(root: HTMLElement, data: Data, race: Race): () 
 
     drawTicker();
     drawPanel();
+  }
+
+  /** いま表示している区間のボタンを目立たせて、見える位置まで寄せる */
+  function markJump(index: number): void {
+    if (index === shownJump) return;
+    shownJump = index;
+    [...jumps.children].forEach((b, i) => b.setAttribute("aria-current", String(i === index)));
+    centerJump();
+  }
+
+  function centerJump(): void {
+    const button = jumps.children[shownJump] as HTMLElement | undefined;
+    if (button) jumps.scrollLeft = button.offsetLeft - jumps.offsetLeft - (jumps.clientWidth - button.offsetWidth) / 2;
   }
 
   function drawTicker(): void {
@@ -251,6 +281,7 @@ export function renderSimulation(root: HTMLElement, data: Data, race: Race): () 
 
   root.replaceChildren(
     h("div", { class: "scoreboard" }, title, h("div", { class: "head" }, clockText, leadText), map.element),
+    edit,
     ticker,
     list,
     panel,
@@ -258,6 +289,8 @@ export function renderSimulation(root: HTMLElement, data: Data, race: Race): () 
   );
   resetPlayButton();
   draw(false);
+  // 最初の描画は画面に置く前に位置が決まらないことがあるので、もう一度寄せる
+  requestAnimationFrame(centerJump);
 
   return () => setPlaying(false);
 }

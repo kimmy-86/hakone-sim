@@ -4,7 +4,7 @@ import { elevationAt, nextMark, stackLevels } from "./elevation";
 import { predict } from "./predict";
 import { listSaves, putSave, recentTimes, rememberTime, removeSave, type KeyValue } from "./saves";
 import { cumulativeKm, distanceAt, elapsedAt, simulate, standings, type Entry } from "./race";
-import { assign, autoAssign, decode, encode, fill, initialScenario, missingSlots } from "./scenario";
+import { assign, autoAssign, decode, encode, fill, initialScenario, missingSlots, shiftTimes } from "./scenario";
 import type { Course, Data, Player, Team } from "./types";
 
 const course: Course = {
@@ -201,6 +201,16 @@ describe("予想とシナリオ", () => {
     expect(restored.overrides).toEqual(s.overrides);
     expect(restored.slots["1"]![3]).toEqual(s.slots["1"]![3]);
     expect(restored.slots["1"]!.map((x) => x.player)).toEqual(s.slots["1"]!.map((x) => x.player));
+  });
+
+  it("秒数の一括調整は対象の大学だけを手入力にする。範囲外になる場合は変えない", () => {
+    const s = initialScenario(data);
+    assign(data, s, data.teams[0]!, 1, "1-1");
+    expect(shiftTimes(s, ["1"], 1, -30)).toBe(1);
+    expect(s.slots["1"]![0]).toEqual({ player: "1-1", time: 3810, source: "manual" });
+    expect(shiftTimes(s, ["1"], 1, -3000)).toBe(0);
+    expect(shiftTimes(s, ["1"], 2, 30)).toBe(0);
+    expect(shiftTimes(s, [], 1, 30)).toBe(0);
   });
 
   it("壊れた共有文字列は読まない", () => {

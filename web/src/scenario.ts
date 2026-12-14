@@ -112,6 +112,19 @@ export function autoAssign(data: Data, scenario: Scenario, team: Team): void {
   recalculate(data, scenario);
 }
 
+/** 指定した大学の区間タイムを delta 秒ずらす（手入力の扱いになる）。変えた大学の数を返す */
+export function shiftTimes(scenario: Scenario, teamIds: string[], section: number, delta: number): number {
+  let count = 0;
+  for (const id of teamIds) {
+    const slot = scenario.slots[id]?.[section - 1];
+    if (!slot || slot.time == null || !isSectionTime(slot.time + delta)) continue;
+    slot.time += delta;
+    slot.source = "manual";
+    count += 1;
+  }
+  return count;
+}
+
 export interface Missing {
   team: Team;
   sections: number[];

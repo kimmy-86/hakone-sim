@@ -213,6 +213,23 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .control-row input[type="range"] { flex: 1; min-width: 0; padding: 0; border: 0; accent-color: var(--accent); }
 .jumps { display: flex; gap: 4px; overflow-x: auto; margin-top: 6px; }
 .jumps button { flex: 0 0 auto; min-width: 48px; font-size: 13px; padding: 0 8px; }
+.jumps button[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }
+.edit-times { display: block; width: 100%; margin-top: 8px; }
+
+/* タイム修正のシート */
+.sheet-top { position: sticky; top: 0; z-index: 1; background: var(--bg); padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.sheet-top .sheet-head { position: static; gap: 8px; }
+.sheet-top .sheet-head select { flex: 1; }
+.shift { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.shift input { width: 60px; text-align: right; }
+.shift button { flex: 1; padding: 0 4px; }
+.sheet-top .muted { margin: 2px 0; min-height: 1.4em; }
+.edit-list { list-style: none; margin: 0; padding: 0; }
+.edit-list li { display: flex; align-items: center; gap: 6px; border-left: 6px solid var(--team); border-bottom: 1px solid var(--line); padding: 4px 0 4px 2px; }
+.edit-list .check { display: flex; align-items: center; justify-content: center; min-width: 40px; min-height: 44px; }
+.edit-list .check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
+.edit-list .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.edit-list .time { width: 108px; }
 
 /* 表 */
 table.list { width: 100%; border-collapse: collapse; font-size: 14px; }
