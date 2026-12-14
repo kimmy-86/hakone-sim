@@ -107,3 +107,18 @@ https://worldathletics.org/about-iaaf/documents/technical-information から取�
 | 101回9区 | 立教大学 | 1:09:44（国安広人） | 1:10:06（安藤圭佑） |
 
 そのほか、区間順位の1違いと選手名の表記差は公式を採用した。
+
+## コースの標高（2026-12-14 追加）
+
+- 公式コースページ https://www.hakone-ekiden.jp/course/ の区間ごとの高低差図（`data/raw/103/height/`、git管理外）
+- `uv run python -m pipeline.elevation` が図の輪郭を読み取る。図そのものは公開しない。最高地点の読み取りは約870m（公式の記載は約874m）
+
+## 区間配置の予想（案。2026-12-14 時点、未適用）
+
+優先順は「第102回と同じ区間」→ 1 → 2 → 持ちタイム順。結果は `data/interim/103/lineup_proposal.csv`（git管理外）。
+
+1. 滝山慎治ブログ「当初予想」(2026-12-12、エントリー発表後) https://takiyamashinji.com/number103-hakone-ekiden-2027-expectation/
+   - 関東学生連合のみ https://hakonankit-fd.com/article/post-27951.html (2026-12-11)
+2. 箱根駅伝にかける (2026-11-04、エントリー発表前) https://hakonankit-fd.com/article/post-27698.html
+
+いずれも個人の予想で、公式情報ではない。

@@ -39,6 +39,9 @@ def targets() -> list[tuple[str, Path]]:
         (f"{OFFICIAL}/course/", raw_dir(103) / "course.html"),
         (f"{OFFICIAL}/record/section-ranking.php", raw_dir(103) / "section_ranking.html"),
     ]
+    # 区間ごとの高低差の図（pipeline.elevation が標高を読み取る）
+    out += [(f"{OFFICIAL}/_assets/images/img_height_{s:02d}.jpg", raw_dir(103) / "height" / f"{s:02d}.jpg")
+            for s in range(1, 11)]
     return out
 
 

@@ -93,6 +93,22 @@ def section_records() -> dict[int, dict]:
     raise ValueError("区間別ランキングの表が見つからない")
 
 
+def lineup(teams: list[dict], players: dict[str, list[dict]]) -> dict[str, list[str | None]]:
+    """区間エントリー・当日変更。data/interim/103/lineup.csv（university, section, runner）があれば読む。"""
+    path = interim_dir(TARGET_EDITION) / "lineup.csv"
+    if not path.exists():
+        return {}
+    ids = {normalize_name(t["name"]): t["id"] for t in teams}
+    out: dict[str, list[str | None]] = {}
+    for r in read_csv(path):
+        team_id = ids[normalize_name(r["university"])]
+        found = [p["id"] for p in players[team_id] if person_key(p["name"]) == person_key(r["runner"])]
+        if len(found) != 1:
+            raise ValueError(f"16名エントリーにいない選手: {r['university']} {r['runner']}")
+        out.setdefault(team_id, [None] * 10)[int(r["section"]) - 1] = found[0]
+    return out
+
+
 def main() -> int:
     entries = read_csv(interim_dir(TARGET_EDITION) / "entries.csv")
     past: dict[tuple[str, str], list[dict]] = {}
@@ -130,10 +146,13 @@ def main() -> int:
             history[player_id] = sorted(runs, key=lambda x: -x["edition"])
 
     records = section_records()
+    elevation_path = PROCESSED / "elevation.json"
+    elevation = json.loads(elevation_path.read_text(encoding="utf-8")) if elevation_path.exists() else {}
     course = {
         "edition": TARGET_EDITION,
         "sections": [
-            {"section": s, "km": km, "from": start, "to": end, "record": records[s]}
+            {"section": s, "km": km, "from": start, "to": end, "record": records[s],
+             **({"profile": elevation[str(s)]["m"], "marks": elevation[str(s)]["marks"]} if str(s) in elevation else {})}
             for s, km, start, end in SECTION_COURSE
         ],
         "rules": RULES,
@@ -142,6 +161,7 @@ def main() -> int:
     write("entries.json", players)
     write("history.json", history)
     write("course.json", course)
+    write("lineup.json", lineup(teams, players))
     print(f"チーム {len(teams)}、選手 {sum(map(len, players.values()))}、過去に出走した選手 {len(history)}")
     for s, r in records.items():
         print(f"  {s}区記録 {r['time'] // 3600:.0f}:{r['time'] % 3600 // 60:02.0f}:{r['time'] % 60:02.0f} "
