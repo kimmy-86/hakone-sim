@@ -1,0 +1,18 @@
+# 原本と中間データ（公開しない）
+data/raw/
+data/interim/
+data/processed/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Node
+node_modules/
+web/dist/
+
+# その他
+.env
+.DS_Store
+Thumbs.db

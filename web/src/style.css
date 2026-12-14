@@ -1,0 +1,12 @@
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  background: #0b0f14;
+  color: #e8eef5;
+  font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
