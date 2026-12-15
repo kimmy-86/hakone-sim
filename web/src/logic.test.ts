@@ -125,6 +125,7 @@ const data: Data = {
   course,
   lineup: {},
   history: {},
+  lastYear: {},
 };
 
 describe("予想とシナリオ", () => {

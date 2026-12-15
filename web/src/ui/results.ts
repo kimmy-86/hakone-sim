@@ -9,7 +9,8 @@ import { sectionTable, table, timeTable } from "./tables";
 export interface ResultsContext {
   data: Data;
   scenario: Scenario;
-  reset: () => void;
+  /** 見るだけのときは null */
+  reset: (() => void) | null;
 }
 
 export function renderResults(root: HTMLElement, race: Race, ctx: ResultsContext): void {
@@ -62,16 +63,18 @@ export function renderResults(root: HTMLElement, race: Race, ctx: ResultsContext
       { class: "muted" },
       "総合タイムは10区間のタイムの和です。関東学生連合はオープン参加のため順位をつけません。",
     ),
-    h(
-      "button",
-      {
-        class: "danger",
-        onclick: () => {
-          if (confirm("区間配置・タイム・持ちタイムの上書きを、最初の状態に戻しますか？（公開中の予想を編集しているときは、そちらも戻ります）")) ctx.reset();
-        },
-      },
-      "最初の配置に戻す",
-    ),
+    ctx.reset
+      ? h(
+          "button",
+          {
+            class: "danger",
+            onclick: () => {
+              if (confirm("区間配置・タイム・持ちタイムの上書きを、最初の状態に戻しますか？（いま開いている予想が戻ります）")) ctx.reset!();
+            },
+          },
+          "最初の配置に戻す",
+        )
+      : "",
   );
 }
 

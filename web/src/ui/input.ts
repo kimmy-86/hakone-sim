@@ -1,17 +1,20 @@
 /** 予想入力の画面 */
 import { h } from "../dom";
 import { formatPb, formatTime, isSectionTime, parseDigits, PB_RANGE } from "../format";
-import { bestPb, effectivePb, PB_KEYS, PB_LABEL, predict } from "../predict";
+import { bestPb, PB_KEYS, PB_LABEL, predict } from "../predict";
 import { assign, autoAssign, fill, lastRun, lastTime, missingSlots, playerOf, recalculate } from "../scenario";
 import { recentTimes, rememberTime } from "../saves";
 import { storage } from "../store";
-import type { Data, PastRun, PbKey, Player, Scenario, Team } from "../types";
+import type { Data, PbKey, Player, Scenario, Team } from "../types";
+import { lastYearLine, pastRuns, pbList, playerDetail } from "./playerInfo";
+import { sheet } from "./sheets";
 
 export interface InputContext {
   data: Data;
   scenario: Scenario;
   changed: () => void;
-  openSimulation: () => void;
+  /** 見るだけ。入力欄やボタンを出さない */
+  locked: boolean;
 }
 
 let selected: string | null = null;
@@ -40,9 +43,9 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
       b.classList.toggle("done", count === 10);
     });
     status.replaceChildren(
-      missing.length === 0
-        ? h("button", { class: "primary", onclick: ctx.openSimulation }, "シミュレーションへ")
-        : h(
+      ...(missing.length === 0
+        ? []
+        : [h(
             "details",
             {},
             h("summary", {}, `未入力 ${missing.reduce((n, m) => n + m.sections.length, 0)} 区間（タップで一覧）`),
@@ -61,7 +64,7 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
                 ),
               ),
             ),
-          ),
+          )]),
     );
   }
 
@@ -75,29 +78,82 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
   function drawTeam(): void {
     const team = data.teams.find((t) => t.id === selected)!;
     const refresh = (): void => rows.forEach((r) => r.update());
-    const rows: ReturnType<typeof sectionRow>[] = data.course.sections.map((section) =>
-      sectionRow(team, section.section, refresh));
-    const each = (action: () => void) => () => {
-      action();
-      refresh();
-      commit();
-    };
+    const rows = data.course.sections.map((section) =>
+      ctx.locked ? readRow(team, section.section) : sectionRow(team, section.section, refresh));
     body.replaceChildren(
-      h("h2", { class: "team-name", color: team.color }, team.name, team.open ? h("small", {}, "オープン参加") : null),
       h(
         "div",
-        { class: "bulk" },
-        h("button", { onclick: each(() => autoAssign(data, scenario, team)) }, "仮に編成"),
-        h("button", { onclick: each(() => fill(data, scenario, team, "last")) }, "昨年優先で埋める"),
-        h("button", { onclick: each(() => fill(data, scenario, team, "std")) }, "全部標準"),
-        h("button", { onclick: each(() => fill(data, scenario, team, "fast")) }, "全部最速"),
+        { class: "team-head" },
+        h("h2", { class: "team-name", color: team.color }, team.name, team.open ? h("small", {}, "オープン参加") : null),
+        ctx.locked ? null : h("button", { onclick: () => openBulk(team) }, "まとめて入力"),
       ),
       ...rows.map((r) => r.element),
     );
   }
 
-  function sectionRow(team: Team, section: number, refresh: () => void): { element: HTMLElement; update: () => void } {
+  /** 1大学または全大学の区間をまとめて埋める */
+  function openBulk(team: Team): void {
+    const actions: [string, (t: Team) => void][] = [
+      ["仮に編成", (t) => autoAssign(data, scenario, t)],
+      ["昨年優先で埋める", (t) => fill(data, scenario, t, "last")],
+      ["全部標準", (t) => fill(data, scenario, t, "std")],
+      ["全部最速", (t) => fill(data, scenario, t, "fast")],
+    ];
+    const group = (teams: Team[]): HTMLElement =>
+      h("div", { class: "bulk" }, ...actions.map(([label, action]) =>
+        h("button", {
+          onclick: () => {
+            teams.forEach(action);
+            close();
+            drawTeam();
+            commit();
+          },
+        }, label)));
+    const { close } = sheet(
+      "まとめて入力",
+      h("h3", {}, `${team.short}の10区間`),
+      group([team]),
+      h("h3", {}, "全大学"),
+      group(data.teams),
+      h("p", { class: "muted" }, "「仮に編成」は空いている区間へ持ちタイムの良い順に選手を置くだけで、実際の区間配置の予想ではありません。"),
+    );
+  }
+
+  const heading = (section: number): HTMLElement => {
     const info = data.course.sections[section - 1]!;
+    return h("header", {}, h("strong", {}, `${section}区`), h("span", {}, `${info.from}→${info.to} ${info.km}km`));
+  };
+  const flat = (name: string): string => name.replace(/\s/g, "");
+
+  /** 見るだけの区間。文字で表示し、選手の記録だけ開ける */
+  function readRow(team: Team, section: number): { element: HTMLElement; update: () => void } {
+    const s = scenario.slots[team.id]![section - 1]!;
+    const player = playerOf(data, team.id, s.player);
+    const source = { std: "標準", fast: "最速", last: "昨年", manual: "手入力" };
+    return {
+      element: h(
+        "section",
+        { class: "slot" },
+        heading(section),
+        h(
+          "div",
+          { class: "read-row" },
+          h("span", {}, h("b", {}, player?.name ?? "未定"), player ? h("small", {}, ` ${player.grade ?? "-"}年`) : ""),
+          h("strong", {}, s.source ? h("small", {}, source[s.source]) : "", s.time == null ? "—" : formatTime(s.time)),
+        ),
+        lastYearLine(data, team, section),
+        player
+          ? h("button", {
+              class: "link",
+              onclick: () => sheet(`${team.short} ${section}区`, playerDetail(data, scenario, team, section)),
+            }, "持ちタイム・過去の記録 ›")
+          : null,
+      ),
+      update: () => {},
+    };
+  }
+
+  function sectionRow(team: Team, section: number, refresh: () => void): { element: HTMLElement; update: () => void } {
     const slot = () => scenario.slots[team.id]![section - 1]!;
     const runner = h("button", { class: "runner", onclick: () => openPicker() });
     const input = h("input", {
@@ -132,22 +188,22 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
       update();
       commit();
     };
-    const last = h("button", { class: "pred last", onclick: use("last") });
-    const note = h("p", { class: "last-note" });
-    const std = h("button", { class: "pred", onclick: use("std") });
-    const fast = h("button", { class: "pred", onclick: use("fast") });
+    const last = h("button", { onclick: use("last") });
+    const std = h("button", { onclick: use("std") });
+    const fast = h("button", { onclick: use("fast") });
+    const manual = h("button", { onclick: () => input.focus() });
+    const lastTeam = lastYearLine(data, team, section);
 
     const recent = h("div", { class: "recent" });
 
     function drawRecent(): void {
       const s = slot();
-      const list = s.player ? recentTimes(storage, s.player, section) : [];
-      recent.hidden = !list.length;
+      const times = (s.player ? recentTimes(storage, s.player, section) : []).filter((t) => t !== s.time);
+      recent.hidden = !times.length;
       recent.replaceChildren(
-        h("small", {}, "前に入力"),
-        ...list.map((seconds) =>
+        h("small", {}, "前に入力した値"),
+        ...times.map((seconds) =>
           h("button", {
-            class: s.source === "manual" && s.time === seconds ? "on" : "",
             onclick: () => {
               slot().time = seconds;
               slot().source = "manual";
@@ -167,26 +223,26 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
       runner.replaceChildren(
         player ? h("b", {}, player.name) : h("span", { class: "muted" }, "選手を選ぶ"),
         player ? h("small", {}, `${player.grade ?? "-"}年`) : "",
+        h("span", { class: "go", "aria-hidden": "true" }, "›"),
       );
       input.value = s.time == null ? "" : formatTime(s.time);
       input.classList.remove("invalid");
       const run = player ? lastRun(data, player.id) : undefined;
       const same = run?.section === section;
+      const choice = (button: HTMLButtonElement, on: boolean, label: string, time: string): void => {
+        button.replaceChildren(h("small", {}, label), time);
+        button.classList.toggle("on", on);
+        button.setAttribute("aria-pressed", String(on));
+      };
       last.hidden = !same;
-      last.classList.toggle("on", s.source === "last");
-      if (same) {
-        last.replaceChildren(
-          h("small", {}, `昨年の${section}区${run.rank ? `（区間${run.rank}位）` : "（参考）"}`),
-          formatTime(run.time),
-        );
-      }
-      note.hidden = !run || same;
-      note.textContent = run && !same ? `昨年は${run.section}区 ${formatTime(run.time)}` : "";
-      for (const [button, source, label] of [[std, "std", "標準"], [fast, "fast", "最速"]] as const) {
-        button.replaceChildren(h("small", {}, label), p ? formatTime(p[source]) : "—");
-        button.disabled = !p;
-        button.classList.toggle("on", s.source === source);
-      }
+      if (same) choice(last, s.source === "last", run.rank ? `昨年 区間${run.rank}位` : "昨年", formatTime(run.time));
+      choice(std, s.source === "std", "標準", p ? formatTime(p.std) : "—");
+      choice(fast, s.source === "fast", "最速", p ? formatTime(p.fast) : "—");
+      choice(manual, s.source === "manual", "手入力", s.source === "manual" && s.time != null ? formatTime(s.time) : "入力");
+      std.disabled = fast.disabled = !p;
+      // 昨年も同じ選手なら「昨年」の選択肢と同じ内容になるので、大学の行は出さない
+      const leg = data.lastYear[team.id]?.[section - 1];
+      lastTeam.hidden = same && !!leg && flat(leg.runner) === flat(player!.name);
     }
 
     function openPicker(): void {
@@ -201,11 +257,12 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
       element: h(
         "section",
         { class: "slot" },
-        h("header", {}, h("strong", {}, `${section}区`), h("span", {}, `${info.from}→${info.to} ${info.km}km`)),
-        h("div", { class: "slot-main" }, runner, input),
-        note,
-        h("div", { class: "slot-pred" }, last, std, fast),
+        heading(section),
+        runner,
+        h("label", { class: "time-row" }, h("span", {}, "タイム"), input),
+        h("div", { class: "sources", role: "group", "aria-label": `${section}区のタイムの選び方` }, last, std, fast, manual),
         recent,
+        lastTeam,
       ),
       update,
     };
@@ -217,30 +274,11 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
     ),
   );
 
-  const allTeams = (action: (team: Team) => void) => () => {
-    for (const team of data.teams) action(team);
-    drawTeam();
-    commit();
-  };
   root.replaceChildren(
-    h("p", { class: "muted" }, "初期の区間配置は予想です。公式の区間エントリーは12月29日に発表されます。"),
     chips,
     status,
-    h(
-      "details",
-      { class: "all-teams" },
-      h("summary", {}, "全大学まとめて"),
-      h(
-        "div",
-        { class: "bulk" },
-        h("button", { onclick: allTeams((t) => autoAssign(data, scenario, t)) }, "仮に編成"),
-        h("button", { onclick: allTeams((t) => fill(data, scenario, t, "last")) }, "昨年優先で埋める"),
-        h("button", { onclick: allTeams((t) => fill(data, scenario, t, "std")) }, "全部標準"),
-        h("button", { onclick: allTeams((t) => fill(data, scenario, t, "fast")) }, "全部最速"),
-      ),
-      h("p", { class: "muted" }, "「仮に編成」は空いている区間へ持ちタイムの良い順に選手を置くだけで、実際の区間配置の予想ではありません。"),
-    ),
     body,
+    h("p", { class: "muted" }, "初期の区間配置は予想です。公式の区間エントリーは12月29日に発表されます。"),
   );
   drawTeam();
   drawStatus();
@@ -279,8 +317,6 @@ function openSheet(
   };
 
   function card(player: Player, usedAt: number, isCurrent: boolean): HTMLElement {
-    const pb = effectivePb(player, scenario.overrides);
-    const best = bestPb(player, data.model, scenario.overrides);
     const p = predict(player, team.name, section, data.model, scenario.overrides);
     const time = lastTime(data, player.id, section);
     const elsewhere = usedAt > 0 && !isCurrent;
@@ -334,35 +370,9 @@ function openSheet(
         time != null ? h("strong", {}, `昨年の${section}区 ${formatTime(time)}`) : null,
         p ? h("span", {}, `予想 標準 ${formatTime(p.std)}・最速 ${formatTime(p.fast)}`) : h("span", {}, "予想なし"),
       ),
-      h(
-        "dl",
-        { class: "pbs" },
-        ...PB_KEYS.map((key) =>
-          h(
-            "div",
-            { class: best?.key === key ? "best" : null },
-            h("dt", {}, PB_LABEL[key], best?.key === key ? " ★" : "", scenario.overrides[player.id]?.[key] != null ? "（上書き）" : ""),
-            h("dd", {}, pb[key] == null ? "—" : formatPb(pb[key]!)),
-          ),
-        ),
-      ),
-      runs(data.history[player.id]),
+      pbList(data, scenario, player),
+      pastRuns(data, player, section),
       edit,
-    );
-  }
-
-  function runs(past: PastRun[] | undefined): HTMLElement {
-    if (!past?.length) return h("p", { class: "muted" }, "箱根の出走記録なし（第98回以降）");
-    return h(
-      "ul",
-      { class: "runs" },
-      ...past.map((r) =>
-        h(
-          "li",
-          { class: r.section === section ? "same" : null },
-          `第${r.edition}回 ${r.section}区 ${formatTime(r.time)}${r.rank ? `（区間${r.rank}位）` : "（参考）"}`,
-        ),
-      ),
     );
   }
 
@@ -412,6 +422,7 @@ function openSheet(
       },
       "この区間を空にする",
     ),
+    lastYearLine(data, team, section),
     list,
   );
   document.body.append(dialog);

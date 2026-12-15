@@ -6,8 +6,8 @@ import type { Course, Section } from "../types";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** 下段の図の高さ（px）と、点を積むための上の余白 */
-const ZOOM_H = 56;
-const ZOOM_TOP = 34;
+const ZOOM_H = 30;
+const ZOOM_TOP = 40;
 
 function svg(tag: string, attrs: Record<string, string | number>): SVGElement {
   const el = document.createElementNS(SVG, tag);

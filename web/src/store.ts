@@ -13,15 +13,16 @@ async function json<T>(name: string, fallback?: T): Promise<T> {
 }
 
 export async function loadData(): Promise<Data> {
-  const [teams, players, model, course, lineup, history] = await Promise.all([
+  const [teams, players, model, course, lineup, history, lastYear] = await Promise.all([
     json<Data["teams"]>("teams.json"),
     json<Data["players"]>("entries.json"),
     json<Data["model"]>("model.json"),
     json<Data["course"]>("course.json"),
     json<Data["lineup"]>("lineup.json", {}),
     json<Data["history"]>("history.json", {}),
+    json<Data["lastYear"]>("lastyear.json", {}),
   ]);
-  return { teams, players, model, course, lineup, history };
+  return { teams, players, model, course, lineup, history, lastYear };
 }
 
 const read = (key: string): string | null => {

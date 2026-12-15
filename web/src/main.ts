@@ -10,13 +10,15 @@ import { drawDocBar } from "./ui/docBar";
 import { renderInput } from "./ui/input";
 import { buildRace } from "./ui/raceData";
 import { renderResults } from "./ui/results";
+import { clockTime } from "./ui/docBar";
 import { dateTime, renderSaves } from "./ui/savesView";
 import { askName, sheet } from "./ui/sheets";
+import { NAME_MAX } from "./saves";
 import { renderSimulation } from "./ui/sim";
 import { openTimeSheet } from "./ui/timeSheet";
 
-type Tab = "input" | "sim" | "results" | "saves";
-const TABS: [Tab, string][] = [["input", "予想入力"], ["sim", "シミュレーション"], ["results", "結果・共有"], ["saves", "みんなの予想"]];
+type Tab = "input" | "sim" | "results";
+const TABS: [Tab, string][] = [["input", "予想入力"], ["sim", "シミュレーション"], ["results", "結果・共有"]];
 /** ほかの端末の更新を確かめる間隔 */
 const CHECK_MS = 60000;
 
@@ -34,7 +36,11 @@ async function start(app: HTMLElement): Promise<void> {
   const api = createApi(post(SHARED_URL));
   const sync = new Sync(api, storage, () => encode(scenario), () => drawBar());
   let tab: Tab = "input";
+  /** この予想を開いた時点の内容。「開いた後の変更を分ける」で元に戻すのに使う */
+  let baseline = encode(scenario);
+  const locked = (): boolean => !!sync.doc && !sync.doc.editable;
 
+  let bannerTimer: ReturnType<typeof setTimeout> | undefined;
   function notify(text: string, restore?: () => void): void {
     banner.replaceChildren(h("span", {}, text));
     if (restore) {
@@ -42,13 +48,34 @@ async function start(app: HTMLElement): Promise<void> {
     }
     banner.append(h("button", { "aria-label": "閉じる", onclick: () => (banner.hidden = true) }, "×"));
     banner.hidden = false;
+    // 戻すボタンがないお知らせは、しばらくしたら消す
+    clearTimeout(bannerTimer);
+    if (!restore) bannerTimer = setTimeout(() => (banner.hidden = true), 6000);
   }
   const failed = (error: unknown): void => notify(error instanceof Error ? error.message : "通信できませんでした");
 
-  /** 予想の中身を変えたら呼ぶ */
+  /** 予想の中身を変えたら呼ぶ。まだ保存していない予想は、ここで自動的に保存を始める */
   function changed(snapshot = false): void {
+    if (locked()) return;
     save(scenario);
-    sync.changed(snapshot);
+    if (sync.doc) sync.changed(snapshot);
+    else void sync.publish(autoName());
+  }
+
+  const autoName = (): string => `予想 ${dateTime(new Date().toISOString())}`;
+
+  /** 「名前 2」「名前 3」…のうち、使っていない名前 */
+  async function copyName(base: string): Promise<string> {
+    let used: string[] = [base];
+    try {
+      used = (await api.list()).saves.map((v) => v.name);
+    } catch {
+      // 一覧が取れなければ、同じ名前になることを許して続ける
+    }
+    const stem = base.replace(/ \d+$/, "").slice(0, NAME_MAX - 4);
+    let n = 2;
+    while (used.includes(`${stem} ${n}`)) n++;
+    return `${stem} ${n}`;
   }
 
   /** 表示する予想を差し替える */
@@ -65,6 +92,13 @@ async function start(app: HTMLElement): Promise<void> {
     return !!next;
   }
 
+  /** 画面を作り直す。位置は変えない */
+  function redraw(): void {
+    const y = window.scrollY;
+    show(tab);
+    window.scrollTo(0, y);
+  }
+
   /** 別の予想へ移る前に、いまの分を保存する。消えるものがあれば確かめる */
   async function canLeave(): Promise<boolean> {
     await sync.flush();
@@ -74,23 +108,65 @@ async function start(app: HTMLElement): Promise<void> {
   }
 
   async function openRemote(remote: RemoteDoc): Promise<void> {
-    if (!(await canLeave()) || !load(remote.data)) return;
-    sync.open(remote);
-    show("input");
+    if (remote.id !== sync.doc?.id) {
+      if (!(await canLeave()) || !load(remote.data)) return;
+      sync.open(remote);
+      baseline = encode(scenario);
+      banner.hidden = true;
+    }
+    redraw();
   }
 
   async function createNew(): Promise<void> {
     if (!(await canLeave())) return;
     use(initialScenario(data));
     sync.detach();
+    baseline = encode(scenario);
+    void sync.publish(autoName());
     show("input");
   }
 
-  function publish(initial = ""): void {
-    askName("名前を付けて公開", initial, "公開", (name) => void sync.publish(name));
+  function publish(): void {
+    askName("名前を付けて保存", "", "保存", (name) => {
+      baseline = encode(scenario);
+      void sync.publish(name);
+    });
   }
 
-  const copyName = (): string => (sync.doc ? `${sync.doc.name}のコピー`.slice(0, 30) : "");
+  /** いまの内容で新しい予想を作り、以後はそちらを編集する */
+  async function duplicate(): Promise<void> {
+    const doc = sync.doc;
+    if (!doc) return;
+    await sync.flush();
+    const name = await copyName(doc.name);
+    if (sync.doc !== doc) return;
+    baseline = encode(scenario);
+    void sync.publish(name);
+    redraw();
+    notify(`「${name}」を作りました。ここからの変更はこちらに保存します。`);
+  }
+
+  /** 開いた後の変更を新しい予想に移し、元の予想は開いた時点に戻す */
+  async function split(): Promise<void> {
+    const doc = sync.doc;
+    if (!doc) return;
+    const mine = encode(scenario);
+    const name = await copyName(doc.name);
+    if (sync.doc !== doc || !load(baseline)) return;
+    sync.changed(true);
+    const restored = await sync.flush();
+    load(mine);
+    if (!restored) {
+      sync.changed();
+      redraw();
+      notify("元の予想を戻せなかったので、分けませんでした。通信を確かめてください。");
+      return;
+    }
+    baseline = mine;
+    void sync.publish(name);
+    redraw();
+    notify(`変更は「${name}」に移し、「${doc.name}」は開いた時点に戻しました。`);
+  }
 
   /** ほかの端末で更新されていたら取り込む */
   async function refresh(): Promise<void> {
@@ -99,13 +175,13 @@ async function start(app: HTMLElement): Promise<void> {
     const remote = await sync.check();
     if (remote === "gone") {
       sync.detach();
-      notify("開いていた予想は削除されました。内容は下書きとして残っています。");
+      redraw();
+      notify("開いていた予想は削除されました。内容は画面に残っています。");
     } else if (remote && load(remote.data)) {
       sync.open(remote);
-      const y = window.scrollY;
-      show(tab);
-      window.scrollTo(0, y);
-      notify("ほかの端末の更新を反映しました");
+      baseline = encode(scenario);
+      redraw();
+      notify(`ほかの端末の更新を反映しました（${clockTime(remote.updatedAt)}）`);
     }
   }
 
@@ -113,14 +189,15 @@ async function start(app: HTMLElement): Promise<void> {
     const doc = sync.doc;
     if (!doc) return;
     try {
-      const remote = (await api.list()).saves.find((s) => s.id === doc.id);
+      const remote = (await api.list()).saves.find((v) => v.id === doc.id);
       if (!remote) {
         sync.detach();
-        notify("この予想は削除されました。内容は下書きとして残っています。");
+        notify("この予想は削除されました。内容は画面に残っています。");
       } else if (load(remote.data)) {
         sync.open(remote);
-        show(tab);
+        baseline = encode(scenario);
       }
+      redraw();
     } catch (error) {
       failed(error);
     }
@@ -158,6 +235,28 @@ async function start(app: HTMLElement): Promise<void> {
     }
   }
 
+  function openList(): void {
+    const body = h("div", {});
+    const { close, element } = sheet("予想の一覧", body);
+    const stop = renderSaves(body, {
+      data,
+      api,
+      sync,
+      open: (remote) => {
+        close();
+        stop();
+        void openRemote(remote);
+      },
+      createNew: () => {
+        close();
+        stop();
+        void createNew();
+      },
+    });
+    element.addEventListener("close", stop);
+    element.querySelector(".sheet-head button")!.addEventListener("click", stop);
+  }
+
   function openMenu(): void {
     const doc = sync.doc;
     if (!doc) return;
@@ -167,14 +266,15 @@ async function start(app: HTMLElement): Promise<void> {
       h("button", { class: className, onclick: () => { close(); action(); } }, label);
     list.append(
       item("名前を変更", () => askName("名前を変更", doc.name, "変更", (name) => void sync.rename(name))),
-      item("コピーして別の予想を作る", () => publish(copyName())),
+      ...(encode(scenario) === baseline ? [] : [item("開いた後の変更を別の予想に分ける", () => void split())]),
       item("履歴から戻す", () => void openHistory()),
-      item("新しい予想を作る", () => void createNew()),
       item("この予想を削除", () => {
-        if (!confirm(`「${doc.name}」を削除しますか？7日間は「みんなの予想」から戻せます。`)) return;
+        if (!confirm(`「${doc.name}」を削除しますか？7日間は一覧から戻せます。`)) return;
         void api.remove(doc.id).then(() => {
+          use(initialScenario(data));
           sync.detach();
-          show("saves");
+          show("input");
+          openList();
         }).catch(failed);
       }, "danger"),
     );
@@ -182,13 +282,19 @@ async function start(app: HTMLElement): Promise<void> {
 
   function drawBar(): void {
     drawDocBar(bar, sync, {
-      publish: () => publish(),
+      list: openList,
+      publish,
+      duplicate: () => void duplicate(),
       menu: openMenu,
-      edit: () => void sync.edit(),
-      copy: () => publish(copyName()),
+      edit: () => {
+        sync.edit();
+        baseline = encode(scenario);
+        redraw();
+      },
       reload: () => {
         if (confirm("この端末の変更を捨てて、ほかで更新された内容を読み込みますか？")) void reload();
       },
+      keepAsCopy: () => void duplicate(),
       retry: () => void sync.flush(),
     });
   }
@@ -203,16 +309,7 @@ async function start(app: HTMLElement): Promise<void> {
     window.scrollTo(0, 0);
 
     if (tab === "input") {
-      renderInput(view, { data, scenario, changed: () => changed(), openSimulation: () => show("sim") });
-      return;
-    }
-    if (tab === "saves") {
-      leave = renderSaves(view, {
-        api,
-        sync,
-        open: (remote) => void openRemote(remote),
-        createNew: () => void createNew(),
-      });
+      renderInput(view, { data, scenario, changed: () => changed(), locked: locked() });
       return;
     }
     const race = buildRace(data, scenario);
@@ -223,7 +320,7 @@ async function start(app: HTMLElement): Promise<void> {
         h("button", { class: "primary", onclick: () => show("input") }, "予想入力で確認する"),
       );
     } else if (tab === "sim") {
-      leave = renderSimulation(view, data, race, (section) =>
+      leave = renderSimulation(view, data, scenario, race, locked() ? null : (section) =>
         openTimeSheet(data, scenario, section, () => {
           changed();
           show("sim");
@@ -232,7 +329,7 @@ async function start(app: HTMLElement): Promise<void> {
       renderResults(view, race, {
         data,
         scenario,
-        reset: () => {
+        reset: locked() ? null : () => {
           scenario = initialScenario(data);
           changed(true);
           show("input");
@@ -251,6 +348,7 @@ async function start(app: HTMLElement): Promise<void> {
   );
 
   if (opened.fromLink) sync.stash();
+  baseline = encode(scenario);
   if (opened.notice) {
     notify(opened.notice, opened.canRestore
       ? () => {

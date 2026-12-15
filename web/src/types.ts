@@ -54,6 +54,13 @@ export interface Course {
   rules: { kuriageSec: Record<string, number>; returnStartCapSec: number };
 }
 
+/** 前回大会でその区間を走った選手 */
+export interface LastLeg {
+  runner: string;
+  time: number | null;
+  rank: number | null;
+}
+
 export interface Data {
   teams: Team[];
   players: Record<string, Player[]>;
@@ -63,6 +70,8 @@ export interface Data {
   lineup: Record<string, (string | null)[]>;
   /** 選手ID → 過去の箱根の出走記録 */
   history: Record<string, PastRun[]>;
+  /** 大学ID → 前回大会の1〜10区。出場していない大学は含まない */
+  lastYear: Record<string, (LastLeg | null)[]>;
 }
 
 /** 区間タイムの出どころ。last は前回大会の同じ区間の記録。std / fast は持ちタイムや選手が変わると再計算する */

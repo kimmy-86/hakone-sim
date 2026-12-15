@@ -68,7 +68,12 @@ export class Sync {
       this.doc = null;
       this.touched = false;
     }
-    this.status = this.doc?.dirty && this.doc.editable ? "pending" : "saved";
+    // 以前の版は「見るだけ」でも変更できた。残っていれば捨てて、保存先の内容を取り直す
+    if (this.doc && !this.doc.editable && this.doc.dirty) {
+      this.doc.dirty = false;
+      this.doc.version = 0;
+    }
+    this.status = this.doc?.dirty ? "pending" : "saved";
   }
 
   private persist(): void {
@@ -101,10 +106,11 @@ export class Sync {
       this.update();
       return;
     }
+    if (!this.doc.editable) return;
     this.doc.dirty = true;
     this.changes += 1;
     this.forceSnapshot ||= snapshot;
-    if (this.doc.editable && this.status !== "conflict") {
+    if (this.status !== "conflict") {
       this.status = "pending";
       this.waitingSince ||= Date.now();
       this.schedule(Math.min(IDLE_MS, Math.max(0, this.waitingSince + MAX_WAIT_MS - Date.now())));
@@ -218,14 +224,12 @@ export class Sync {
     return this.flush();
   }
 
-  /** 「見るだけ」をやめて編集する。先に手を入れていた分も保存する */
-  async edit(): Promise<boolean> {
-    if (!this.doc) return true;
+  /** 「見るだけ」をやめて編集できるようにする */
+  edit(): void {
+    if (!this.doc) return;
     this.doc.editable = true;
     this.remember(this.doc.id);
-    if (this.doc.dirty) this.status = "pending";
     this.update();
-    return this.flush();
   }
 
   async rename(name: string): Promise<boolean> {

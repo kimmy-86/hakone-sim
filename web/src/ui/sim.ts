@@ -4,20 +4,23 @@ import { formatGap, formatTime } from "../format";
 import {
   buildEvents, cumulativeKm, dayOf, daySections, standings, type Day, type Race, type RaceEvent,
 } from "../race";
-import type { Data } from "../types";
+import type { Data, Scenario } from "../types";
 import { courseView } from "./courseView";
 import { rankText, sectionTable, table, timeTable } from "./tables";
+import { openTeamSheet } from "./teamSheet";
 
 const SPEEDS = [10, 30, 60, 120];
 
 /** 画面を切り替えても再生位置を保つ */
-const position = { day: 0 as Day, clock: 0, speed: 60 };
+const position = { day: 0 as Day, clock: 0, speed: 60, bySection: false };
 
 export function renderSimulation(
   root: HTMLElement,
   data: Data,
+  scenario: Scenario,
   race: Race,
-  editTimes: (section: number) => void,
+  /** 見るだけのときは null */
+  editTimes: ((section: number) => void) | null,
 ): () => void {
   const course = data.course;
   const km = cumulativeKm(course);
@@ -42,15 +45,41 @@ export function renderSimulation(
   const ticker = h("ul", { class: "ticker", "aria-live": "polite" });
   const list = h("ol", { class: "standings" });
   const panel = h("div", { class: "panel" });
-  let shownSection = 1;
-  const edit = h("button", {
-    class: "edit-times",
-    onclick: () => {
-      setPlaying(false);
-      editTimes(shownSection);
+  const sectionList = h("ol", { class: "standings by-section" });
+  let shownRanking = 0;
+  const openTeam = (teamId: string): void => {
+    setPlaying(false);
+    openTeamSheet(data, scenario, race, teamId, shownSection, editTimes);
+  };
+  const tappable = (teamId: string) => ({
+    role: "button",
+    tabindex: "0",
+    onclick: () => openTeam(teamId),
+    onkeydown: (event: KeyboardEvent) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      openTeam(teamId);
     },
   });
-  let shownJump = -1;
+  const modeButtons = ["総合順位", "区間順位"].map((label, i) =>
+    h("button", {
+      onclick: () => {
+        position.bySection = i === 1;
+        draw(false);
+      },
+    }, label),
+  );
+
+  let shownSection = 1;
+  const edit = editTimes
+    ? h("button", {
+        class: "edit-times",
+        onclick: () => {
+          setPlaying(false);
+          editTimes(shownSection);
+        },
+      }, "✎ タイム")
+    : null;
   const play = h("button", { class: "primary" }, "再生");
   const seek = h("input", {
     type: "range", min: "0", step: "1",
@@ -66,7 +95,7 @@ export function renderSimulation(
       const gapPrev = h("small", {});
       const element = h(
         "li",
-        { color: t.team.color },
+        { color: t.team.color, ...tappable(t.team.id) },
         rank,
         h("span", { class: "who" }, h("b", {}, t.team.short, move), runner),
         h("span", { class: "gaps" }, gapTop, gapPrev),
@@ -94,8 +123,8 @@ export function renderSimulation(
     seek.max = String(Math.max(1, Math.ceil(sectionEnd(section) - start) - (lastOfDay(section) ? 0 : 1)));
     seek.value = String(Math.round(clock - start));
     seek.setAttribute("aria-label", `${section}区の再生位置`);
-    edit.textContent = `✎ ${section}区のタイムを直す`;
-    markJump(day === 1 && clock >= race.dayEnd[1] ? 10 : section - 1);
+    edit?.setAttribute("aria-label", `${section}区のタイムを直す`);
+    jumps.value = day === 1 && clock >= race.dayEnd[1] ? "11" : String(section);
 
     map.update(day, current, lead);
 
@@ -121,9 +150,11 @@ export function renderSimulation(
       row.rank.textContent = rankText(s.rank);
       const early = s.team.legs[s.road.section - 1]!.early;
       const km0 = s.road.km - km[day * 5]!;
+      const sectionRank = race.sectionRanks[s.road.section - 1]!.find((r) => r.teamId === id)!.rank;
       row.runner.textContent = `${s.road.section}区 ${s.team.runners[s.road.section - 1]}`
         + (s.road.finished ? "（到着）" : ` ${km0.toFixed(1)}km`)
-        + (early ? (s.road.section === 6 ? " 一斉" : " 繰上") : "");
+        + (early ? (s.road.section === 6 ? " 一斉" : " 繰上") : "")
+        + (sectionRank == null ? "" : `・区間${sectionRank}位`);
       row.gapTop.textContent = s === current[0] ? "トップ" : formatGap(s.gapTop);
       row.gapPrev.textContent = s === current[0] ? "" : `前と ${formatGap(s.gapPrev)}`;
       row.element.classList.toggle("seed", s.rank === 10);
@@ -142,19 +173,38 @@ export function renderSimulation(
 
     drawTicker();
     drawPanel();
+    drawRanking();
   }
 
-  /** いま表示している区間のボタンを目立たせて、見える位置まで寄せる */
-  function markJump(index: number): void {
-    if (index === shownJump) return;
-    shownJump = index;
-    [...jumps.children].forEach((b, i) => b.setAttribute("aria-current", String(i === index)));
-    centerJump();
-  }
-
-  function centerJump(): void {
-    const button = jumps.children[shownJump] as HTMLElement | undefined;
-    if (button) jumps.scrollLeft = button.offsetLeft - jumps.offsetLeft - (jumps.clientWidth - button.offsetWidth) / 2;
+  /** 総合順位と区間順位の切り替え。区間順位は表示中の区間の予想タイム順 */
+  function drawRanking(): void {
+    const by = position.bySection;
+    list.hidden = by;
+    sectionList.hidden = !by;
+    modeButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === (by ? 1 : 0))));
+    modeButtons[1]!.textContent = `${shownSection}区の順位`;
+    if (!by || shownRanking === shownSection) return;
+    shownRanking = shownSection;
+    const ranked = race.sectionRanks[shownSection - 1]!;
+    const best = ranked.find((r) => r.rank != null)!.value;
+    sectionList.replaceChildren(
+      ...ranked.map((r) => {
+        const t = race.teams.find((u) => u.team.id === r.teamId)!;
+        const gap = r.value - best;
+        return h(
+          "li",
+          { color: t.team.color, ...tappable(r.teamId) },
+          h("span", { class: "rank" }, rankText(r.rank)),
+          h("span", { class: "who" }, h("b", {}, t.team.short), h("small", {}, t.runners[shownSection - 1]!)),
+          h(
+            "span",
+            { class: "gaps" },
+            h("span", { class: "gap" }, formatTime(r.value)),
+            h("small", {}, r.rank === 1 ? "区間トップ" : gap < 0 ? `-${formatTime(-gap)}` : formatGap(gap)),
+          ),
+        );
+      }),
+    );
   }
 
   function drawTicker(): void {
@@ -163,7 +213,7 @@ export function renderSimulation(
     const key = `${day}:${past.length}`;
     if (key === shownTicker) return;
     shownTicker = key;
-    ticker.replaceChildren(...past.slice(-3).reverse().map(eventItem));
+    ticker.replaceChildren(...past.slice(-1).map(eventItem));
   }
 
   const eventItem = (e: RaceEvent): HTMLElement =>
@@ -260,40 +310,38 @@ export function renderSimulation(
   }
 
   const jumps = h(
-    "div",
-    { class: "jumps", "aria-label": "区間ジャンプ" },
-    ...Array.from({ length: 10 }, (_, i) => {
-      const section = i + 1;
-      return h(
-        "button",
-        {
-          onclick: () => {
-            jump(dayOf(section), sectionStart(section));
-          },
-        },
-        `${section}区`,
-      );
-    }),
-    h("button", { onclick: () => jump(1, race.dayEnd[1]) }, "最終"),
-  );
-  const speeds = h(
     "select",
-    { "aria-label": "再生速度", onchange: () => (position.speed = Number(speeds.value)) },
-    ...SPEEDS.map((v) => h("option", { value: String(v), ...(v === position.speed ? { selected: true } : {}) }, `×${v}`)),
+    {
+      "aria-label": "区間を選ぶ",
+      onchange: () => {
+        const section = Number(jumps.value);
+        if (section > 10) jump(1, race.dayEnd[1]);
+        else jump(dayOf(section), sectionStart(section));
+      },
+    },
+    ...Array.from({ length: 10 }, (_, i) => h("option", { value: String(i + 1) }, `${i + 1}区`)),
+    h("option", { value: "11" }, "最終"),
   );
+  const speed = h("button", {
+    class: "speed",
+    "aria-label": "再生速度を変える",
+    onclick: () => {
+      position.speed = SPEEDS[(SPEEDS.indexOf(position.speed) + 1) % SPEEDS.length]!;
+      speed.textContent = `×${position.speed}`;
+    },
+  }, `×${position.speed}`);
 
   root.replaceChildren(
-    h("div", { class: "scoreboard" }, title, h("div", { class: "head" }, clockText, leadText), map.element),
-    edit,
+    h("div", { class: "scoreboard" }, h("div", { class: "head" }, title, leadText, clockText), map.element),
     ticker,
+    h("div", { class: "rank-bar" }, h("div", { class: "mode", role: "group", "aria-label": "順位の表示" }, ...modeButtons), edit),
     list,
+    sectionList,
     panel,
-    h("div", { class: "controls" }, h("div", { class: "control-row" }, play, speeds, seek), jumps),
+    h("div", { class: "controls" }, h("div", { class: "control-row" }, play, speed, seek, jumps)),
   );
   resetPlayButton();
   draw(false);
-  // 最初の描画は画面に置く前に位置が決まらないことがあるので、もう一度寄せる
-  requestAnimationFrame(centerJump);
 
   return () => setPlaying(false);
 }

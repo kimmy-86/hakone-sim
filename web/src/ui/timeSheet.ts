@@ -5,6 +5,7 @@ import { rememberTime } from "../saves";
 import { playerOf, shiftTimes } from "../scenario";
 import { storage } from "../store";
 import type { Data, Scenario, Slot } from "../types";
+import { lastYearLine, playerDetail } from "./playerInfo";
 
 /** changed は、直した内容があるときだけ閉じたあとに呼ぶ */
 export function openTimeSheet(data: Data, scenario: Scenario, first: number, changed: () => void): void {
@@ -13,6 +14,7 @@ export function openTimeSheet(data: Data, scenario: Scenario, first: number, cha
   let before = snapshot();
   const touched = new Set<number>();
   const checked = new Set(data.teams.map((t) => t.id));
+  const opened = new Set<string>();
 
   const list = h("ul", { class: "edit-list" });
   const message = h("p", { class: "muted", role: "status" });
@@ -60,13 +62,30 @@ export function openTimeSheet(data: Data, scenario: Scenario, first: number, cha
             message.textContent = "";
           },
         });
-        return h(
-          "li",
-          { color: team.color },
-          h("label", { class: "check" }, check),
-          h("span", { class: "who" }, h("b", {}, team.short), h("small", {}, player?.name ?? "")),
-          input,
+        const detail = h("div", { class: "detail" });
+        const who = h(
+          "button",
+          {
+            class: "who",
+            onclick: () => {
+              if (opened.has(team.id)) opened.delete(team.id);
+              else opened.add(team.id);
+              toggle();
+            },
+          },
+          h("b", {}, team.short),
+          h("small", {}, player?.name ?? ""),
         );
+        const toggle = (): void => {
+          const open = opened.has(team.id);
+          who.setAttribute("aria-expanded", String(open));
+          detail.hidden = !open;
+          detail.replaceChildren(
+            ...(open ? [playerDetail(data, scenario, team, section), lastYearLine(data, team, section)] : []),
+          );
+        };
+        toggle();
+        return h("li", { color: team.color }, h("label", { class: "check" }, check), who, input, detail);
       }),
     );
   }
@@ -137,6 +156,7 @@ export function openTimeSheet(data: Data, scenario: Scenario, first: number, cha
       ),
       message,
     ),
+    h("p", { class: "muted" }, "選手名をタップすると持ちタイムと過去の成績が見られます。"),
     list,
   );
   document.body.append(dialog);

@@ -99,7 +99,7 @@ describe("みんなの予想の自動保存", () => {
     expect((await d.api.list()).saves.map((s) => [s.name, s.data])).toEqual([["前の版の予想", "old"]]);
   });
 
-  it("他人の予想は編集を選ぶまで保存しない。先に変えた分は編集を選ぶと保存する", async () => {
+  it("他人の予想は編集を選ぶまで変更を受け付けない", async () => {
     const owner = device();
     await owner.sync.publish("p");
     const guest = device();
@@ -108,8 +108,11 @@ describe("みんなの予想の自動保存", () => {
     guest.edit("guest");
     await vi.advanceTimersByTimeAsync(60000);
     expect((await find(owner, "p")).data).toBe("a");
-    await guest.sync.edit();
-    expect((await find(owner, "p")).data).toBe("guest");
+    expect(guest.sync.doc!.dirty).toBe(false);
+    guest.sync.edit();
+    guest.edit("after");
+    await guest.sync.flush();
+    expect((await find(owner, "p")).data).toBe("after");
   });
 
   it("別の端末が先に書き換えていたら上書きせず知らせる", async () => {
@@ -117,7 +120,7 @@ describe("みんなの予想の自動保存", () => {
     await owner.sync.publish("p");
     const guest = device();
     guest.sync.open(await find(guest, "p"));
-    await guest.sync.edit();
+    guest.sync.edit();
     guest.edit("theirs");
     await guest.sync.flush();
     owner.edit("mine");
@@ -131,7 +134,7 @@ describe("みんなの予想の自動保存", () => {
     await owner.sync.publish("p");
     const guest = device();
     guest.sync.open(await find(guest, "p"));
-    await guest.sync.edit();
+    guest.sync.edit();
     guest.edit("theirs");
     await guest.sync.flush();
     const remote = await owner.sync.check();

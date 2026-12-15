@@ -1,14 +1,18 @@
-/** 画面の上に出す「いま開いている予想」の帯 */
+/** 画面の上に出す「いま開いている予想」の帯。色と言葉で状態を示す */
 import { h } from "../dom";
 import type { Sync } from "../sync";
 
 export interface DocActions {
+  /** 予想の一覧を開く */
+  list: () => void;
   publish: () => void;
+  duplicate: () => void;
   menu: () => void;
   edit: () => void;
-  copy: () => void;
   /** 競合: 保存先の内容を読み込む */
   reload: () => void;
+  /** 競合: 手元の内容を別の予想にする */
+  keepAsCopy: () => void;
   retry: () => void;
 }
 
@@ -21,42 +25,33 @@ export function drawDocBar(bar: HTMLElement, sync: Sync, actions: DocActions): v
   const doc = sync.doc;
   const button = (label: string, onclick: () => void, className = ""): HTMLElement =>
     h("button", { class: className, onclick }, label);
-  const label = (text: string, sub: string, down = false): HTMLElement =>
-    h("span", { class: "doc-name" }, h("b", {}, text), h("small", { class: down ? "down" : "" }, sub));
+  const show = (state: "draft" | "ok" | "locked" | "error", name: string, sub: string, ...buttons: HTMLElement[]): void => {
+    bar.dataset.state = state;
+    bar.replaceChildren(
+      h(
+        "button",
+        { class: "doc-switch", "aria-label": `${name}（予想の一覧を開く）`, onclick: actions.list },
+        h("span", { class: "doc-name" }, h("b", {}, `${name} ▾`), h("small", { role: "status" }, sub)),
+      ),
+      ...buttons,
+    );
+  };
+  const more = (): HTMLElement => h("button", { "aria-label": "この予想の操作", onclick: actions.menu }, "⋯");
 
   if (!doc) {
-    bar.replaceChildren(
-      label("下書き", "まだ公開していません"),
-      button("名前を付けて公開", actions.publish, "primary"),
-    );
-    return;
+    show("draft", "新しい予想", "変えると自動で保存します", button("保存", actions.publish, "primary"));
+  } else if (!doc.editable) {
+    show("locked", doc.name, "🔒 見るだけ（変更できません）",
+      button("複製", actions.duplicate), button("編集する", actions.edit, "primary"));
+  } else if (sync.status === "conflict") {
+    show("error", doc.name, "⚠ ほかで更新されています",
+      button("読み込む", actions.reload, "primary"), button("別名で残す", actions.keepAsCopy));
+  } else if (sync.status === "error") {
+    show("error", doc.name, `⚠ 保存できません: ${sync.error}`, button("再試行", actions.retry, "primary"), more());
+  } else {
+    const state = sync.status === "saving" ? "保存中…"
+      : sync.status === "pending" ? "まもなく保存します"
+      : `✓ 保存済み${sync.savedAt ? ` ${clockTime(sync.savedAt)}` : ""}`;
+    show("ok", doc.name, state, button("複製", actions.duplicate), more());
   }
-  if (!doc.editable) {
-    bar.replaceChildren(
-      label(doc.name, doc.dirty ? "見るだけ・変更は未保存" : "見るだけ"),
-      button("この予想を編集", actions.edit, "primary"),
-      button("コピー", actions.copy),
-    );
-    return;
-  }
-  if (sync.status === "conflict") {
-    bar.replaceChildren(
-      label(doc.name, "ほかで更新されています", true),
-      button("読み込む", actions.reload, "primary"),
-      button("別名で残す", actions.copy),
-    );
-    return;
-  }
-  const state = sync.status === "saving" ? "保存中…"
-    : sync.status === "pending" ? "まもなく保存します"
-    : sync.status === "error" ? `保存できません: ${sync.error}`
-    : `✓ 保存済み${sync.savedAt ? ` ${clockTime(sync.savedAt)}` : ""}`;
-  bar.replaceChildren(
-    h(
-      "button",
-      { class: "doc-menu", "aria-label": `${doc.name}の操作`, onclick: actions.menu },
-      label(`${doc.name} ▾`, state, sync.status === "error"),
-    ),
-    ...(sync.status === "error" ? [button("再試行", actions.retry)] : []),
-  );
 }

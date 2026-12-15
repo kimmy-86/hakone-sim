@@ -115,6 +115,22 @@ def lineup(teams: list[dict], players: dict[str, list[dict]]) -> dict[str, list[
     return out
 
 
+def last_year(teams: list[dict]) -> dict[str, list[dict | None]]:
+    """前回大会の同じ大学の実走者（大学ID → 1〜10区）。出場していない大学は含めない。"""
+    ids = {normalize_name(t["name"]): t["id"] for t in teams}
+    out: dict[str, list[dict | None]] = {}
+    for r in read_csv(PROCESSED / "dataset.csv"):
+        team_id = ids.get(normalize_name(r["university"]))
+        if team_id is None or int(r["edition"]) != TARGET_EDITION - 1:
+            continue
+        out.setdefault(team_id, [None] * 10)[int(r["section"]) - 1] = {
+            "runner": r["runner"],
+            "time": float(r["section_time"]) if r["section_time"] else None,
+            "rank": int(r["section_rank"]) if r["section_rank"] else None,
+        }
+    return out
+
+
 def main() -> int:
     entries = read_csv(interim_dir(TARGET_EDITION) / "entries.csv")
     past: dict[tuple[str, str], list[dict]] = {}
@@ -168,6 +184,7 @@ def main() -> int:
     write("history.json", history)
     write("course.json", course)
     write("lineup.json", lineup(teams, players))
+    write("lastyear.json", last_year(teams))
     print(f"チーム {len(teams)}、選手 {sum(map(len, players.values()))}、過去に出走した選手 {len(history)}")
     for s, r in records.items():
         print(f"  {s}区記録 {r['time'] // 3600:.0f}:{r['time'] % 3600 // 60:02.0f}:{r['time'] % 60:02.0f} "
