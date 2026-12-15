@@ -67,7 +67,7 @@ export function renderResults(root: HTMLElement, race: Race, ctx: ResultsContext
       {
         class: "danger",
         onclick: () => {
-          if (confirm("区間配置・タイム・持ちタイムの上書きを、最初の状態に戻しますか？")) ctx.reset();
+          if (confirm("区間配置・タイム・持ちタイムの上書きを、最初の状態に戻しますか？（公開中の予想を編集しているときは、そちらも戻ります）")) ctx.reset();
         },
       },
       "最初の配置に戻す",

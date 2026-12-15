@@ -9,6 +9,7 @@
   --up: #46d17f;
   --down: #ff6b6b;
   --tabs: 56px;
+  --bar: 52px;
 }
 
 * { box-sizing: border-box; }
@@ -73,8 +74,19 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .banner span { flex: 1; }
 .banner[hidden] { display: none; }
 
+/* いま開いている予想の帯 */
+.docbar { position: sticky; top: 0; z-index: 12; height: var(--bar); display: flex; align-items: center; gap: 6px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.docbar button { flex: 0 0 auto; min-height: 40px; font-size: 13px; padding: 0 10px; white-space: nowrap; }
+.docbar .doc-menu { flex: 1; min-width: 0; display: flex; text-align: left; }
+.doc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.doc-name b, .doc-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-form { display: flex; gap: 6px; }
+.name-form button { flex: 0 0 auto; }
+.menu-list button { display: block; width: 100%; margin-top: 8px; }
+.wide { width: 100%; }
+
 /* 予想入力 */
-.chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; position: sticky; top: 0; z-index: 10; background: var(--bg); }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; position: sticky; top: var(--bar); z-index: 10; background: var(--bg); }
 .chips button { flex: 0 0 auto; min-width: 68px; border-bottom: 4px solid var(--team); line-height: 1.2; }
 .chips button small { display: block; }
 .chips button[aria-selected="true"] { background: #2a3646; font-weight: 700; }
@@ -111,9 +123,6 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .saves li { display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--line); padding: 6px 0; }
 .saves .who { overflow-wrap: anywhere; }
 .saves button { padding: 0 10px; font-size: 13px; }
-.row { display: flex; gap: 6px; }
-.row button { flex: 0 0 auto; }
-
 /* 選手を選ぶシート */
 .sheet {
   width: min(480px, 100%);
@@ -150,7 +159,7 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 
 /* シミュレーション */
 .view-sim { padding-bottom: 150px; }
-.scoreboard { position: sticky; top: 0; z-index: 10; background: var(--bg); padding: 4px 0 6px; border-bottom: 2px solid var(--accent); }
+.scoreboard { position: sticky; top: var(--bar); z-index: 10; background: var(--bg); padding: 4px 0 6px; border-bottom: 2px solid var(--accent); }
 .scoreboard > .head { display: flex; justify-content: space-between; align-items: baseline; }
 .clock { font-size: 22px; font-weight: 700; }
 .profile { display: block; width: 100%; }

@@ -1,140 +1,112 @@
-/** 名前を付けて保存する画面 */
-import { SHARED_URL } from "../config";
+/** みんなの予想の一覧 */
 import { h } from "../dom";
-import { listShared, postShared } from "../remote";
-import { cleanName, listSaves, NAME_MAX, putSave, removeSave, type Saved } from "../saves";
-import { decode, encode, HASH_PREFIX } from "../scenario";
+import type { Api, RemoteDoc } from "../remote";
+import { listSaves, removeSave, type Saved } from "../saves";
 import { storage } from "../store";
-import type { Data, Scenario } from "../types";
+import { newId, type Sync } from "../sync";
 
 export interface SavesContext {
-  data: Data;
-  scenario: Scenario;
-  open: (scenario: Scenario, name: string) => void;
+  api: Api;
+  sync: Sync;
+  open: (doc: RemoteDoc) => void;
+  createNew: () => void;
 }
 
-const date = (iso: string): string => {
+const REFRESH_MS = 30000;
+
+export const dateTime = (iso: string): string => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-export function renderSaves(root: HTMLElement, ctx: SavesContext): void {
+export function renderSaves(root: HTMLElement, ctx: SavesContext): () => void {
   const message = h("p", { class: "muted", role: "status" });
-  const name = h("input", { maxlength: String(NAME_MAX), placeholder: "例 青学が勝つ版", "aria-label": "シナリオの名前" });
-  const local = h("div", {});
-  const shared = h("div", {});
-
-  const current = (): Saved | null => {
-    const label = cleanName(name.value);
-    if (!label) {
-      message.textContent = "先にシナリオの名前を入れてください。";
-      name.focus();
-      return null;
-    }
-    return { name: label, savedAt: new Date().toISOString(), data: encode(ctx.scenario) };
+  const list = h("div", {}, h("p", { class: "muted" }, "読み込み中…"));
+  const before = h("div", {});
+  const failed = (error: unknown): void => {
+    message.textContent = error instanceof Error ? error.message : "通信できませんでした";
   };
 
-  const openSaved = (saved: Saved): void => {
-    const scenario = decode(ctx.data, saved.data);
-    if (scenario) ctx.open(scenario, saved.name);
-    else message.textContent = "このシナリオは読み取れませんでした。";
-  };
-
-  function item(saved: Saved, ...extra: HTMLElement[]): HTMLElement {
-    return h(
-      "li",
-      {},
-      h("span", { class: "who" }, h("b", {}, saved.name), h("small", {}, date(saved.savedAt))),
-      h("button", { onclick: () => openSaved(saved) }, "開く"),
-      h("button", {
-        onclick: async () => {
-          const url = `${location.origin}${location.pathname}${HASH_PREFIX}${saved.data}`;
-          try {
-            await navigator.clipboard.writeText(url);
-            message.textContent = `「${saved.name}」の共有リンクをコピーしました。`;
-          } catch {
-            prompt("このリンクをコピーしてください", url);
-          }
-        },
-      }, "リンク"),
-      ...extra,
-    );
+  function item(name: string, sub: string, button: HTMLElement): HTMLElement {
+    return h("li", {}, h("span", { class: "who" }, h("b", {}, name), h("small", {}, sub)), button);
   }
 
-  function drawLocal(): void {
-    const saves = listSaves(storage);
-    local.replaceChildren(
-      saves.length
-        ? h("ul", { class: "saves" }, ...saves.map((s) => item(s, h("button", {
-            "aria-label": `${s.name}を削除`,
-            onclick: () => {
-              if (!confirm(`「${s.name}」を削除しますか？`)) return;
-              removeSave(storage, s.name);
-              drawLocal();
-            },
-          }, "削除"))))
-        : h("p", { class: "muted" }, "まだありません。"),
-    );
-  }
-
-  async function drawShared(): Promise<void> {
-    if (!SHARED_URL) {
-      shared.replaceChildren(h("p", { class: "muted" }, "「みんなの保存」はまだ設定されていません。共有するときは「リンク」を送ってください。"));
-      return;
-    }
-    shared.replaceChildren(h("p", { class: "muted" }, "読み込み中…"));
+  let shown = "";
+  async function load(): Promise<void> {
     try {
-      const saves = await listShared(SHARED_URL);
-      shared.replaceChildren(
-        saves.length ? h("ul", { class: "saves" }, ...saves.map((s) => item(s))) : h("p", { class: "muted" }, "まだありません。"),
+      const { saves, deleted } = await ctx.api.list();
+      message.textContent = "";
+      const key = JSON.stringify([saves.map((s) => [s.id, s.version]), deleted, ctx.sync.doc?.id]);
+      if (key === shown) return;
+      shown = key;
+      const trash = h(
+        "details",
+        {},
+        h("summary", {}, `削除した予想（7日以内）${deleted.length}件`),
+        h("ul", { class: "saves" }, ...deleted.map((d) => item(
+          d.name,
+          `${dateTime(d.deletedAt)} に削除`,
+          h("button", { onclick: () => void ctx.api.undelete(d.id).then(load).catch(failed) }, "元に戻す"),
+        ))),
+      );
+      list.replaceChildren(
+        saves.length
+          ? h("ul", { class: "saves" }, ...saves.map((s) => item(
+              s.name,
+              `${dateTime(s.updatedAt)} 更新`,
+              s.id === ctx.sync.doc?.id
+                ? h("button", { disabled: true }, "表示中")
+                : h("button", { onclick: () => ctx.open(s) }, "開く"),
+            )))
+          : h("p", { class: "muted" }, "まだありません。上の「名前を付けて公開」で最初の予想を作れます。"),
+        ...(deleted.length ? [trash] : []),
       );
     } catch (error) {
-      shared.replaceChildren(
-        h("p", { class: "down" }, error instanceof Error ? error.message : "読み込めませんでした"),
-        h("button", { onclick: () => void drawShared() }, "もう一度読み込む"),
-      );
+      failed(error);
+      if (!shown) list.replaceChildren(h("button", { onclick: () => void load() }, "もう一度読み込む"));
     }
   }
 
-  const saveLocal = h("button", {
-    class: "primary",
-    onclick: () => {
-      const saved = current();
-      if (!saved) return;
-      if (listSaves(storage).some((s) => s.name === saved.name) && !confirm(`「${saved.name}」を上書きしますか？`)) return;
-      putSave(storage, saved);
-      message.textContent = `「${saved.name}」を保存しました。`;
-      drawLocal();
-    },
-  }, "この端末に保存");
-
-  const saveShared = h("button", {
-    disabled: !SHARED_URL,
-    onclick: async () => {
-      const saved = current();
-      if (!saved) return;
-      saveShared.disabled = true;
+  // 以前この端末だけに保存した予想は、みんなの予想へ移せる
+  function drawBefore(): void {
+    const saves = listSaves(storage);
+    if (!saves.length) {
+      before.replaceChildren();
+      return;
+    }
+    const move = async (saved: Saved): Promise<void> => {
       try {
-        await postShared(SHARED_URL, saved.name, saved.data);
-        message.textContent = `「${saved.name}」をみんなの保存に追加しました。`;
-        await drawShared();
+        await ctx.api.put({ id: newId(), name: saved.name, data: saved.data, base: 0, device: ctx.sync.device, snapshot: false });
+        removeSave(storage, saved.name);
+        drawBefore();
+        await load();
       } catch (error) {
-        message.textContent = error instanceof Error ? error.message : "保存できませんでした";
+        failed(error);
+        drawBefore();
       }
-      saveShared.disabled = false;
-    },
-  }, "みんなに公開して保存");
+    };
+    before.replaceChildren(
+      h("h2", {}, "この端末に残っている予想"),
+      h("p", { class: "muted" }, "「公開する」を押すと上の一覧に移り、みんなが見られます。"),
+      h("ul", { class: "saves" }, ...saves.map((s) =>
+        item(s.name, dateTime(s.savedAt), h("button", {
+          onclick: (event: Event) => {
+            (event.currentTarget as HTMLButtonElement).disabled = true;
+            void move(s);
+          },
+        }, "公開する")))),
+    );
+  }
 
   root.replaceChildren(
-    h("h2", {}, "いまの予想を保存"),
-    name,
-    h("div", { class: "bulk" }, saveLocal, saveShared),
+    h("h2", {}, "みんなの予想"),
+    h("button", { class: "primary wide", onclick: ctx.createNew }, "＋ 新しい予想を作る"),
     message,
-    h("h2", {}, "この端末の保存"),
-    local,
-    h("h2", {}, "みんなの保存"),
-    shared,
+    list,
+    before,
   );
-  drawLocal();
-  void drawShared();
+  drawBefore();
+  void load();
+  const timer = setInterval(() => void load(), REFRESH_MS);
+  return () => clearInterval(timer);
 }

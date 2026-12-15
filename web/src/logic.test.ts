@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatGap, formatPb, formatTime, parseDigits } from "./format";
 import { elevationAt, nextMark, stackLevels } from "./elevation";
 import { predict } from "./predict";
-import { listSaves, putSave, recentTimes, rememberTime, removeSave, type KeyValue } from "./saves";
+import { listSaves, recentTimes, rememberTime, removeSave, type KeyValue } from "./saves";
 import { cumulativeKm, distanceAt, elapsedAt, simulate, standings, type Entry } from "./race";
 import { assign, autoAssign, decode, encode, fill, initialScenario, missingSlots, shiftTimes } from "./scenario";
 import type { Course, Data, Player, Team } from "./types";
@@ -232,12 +232,9 @@ describe("保存と入力の履歴", () => {
     expect(recentTimes(store, "1-1", 3)).toEqual([]);
   });
 
-  it("同じ名前は上書きし、削除できる。壊れた内容は無視する", () => {
+  it("以前の端末内保存を読んで消せる。壊れた内容は無視する", () => {
     const store = memory();
-    putSave(store, { name: "a", savedAt: "1", data: "x" });
-    putSave(store, { name: "b", savedAt: "2", data: "y" });
-    putSave(store, { name: "a", savedAt: "3", data: "z" });
-    expect(listSaves(store).map((s) => [s.name, s.data])).toEqual([["a", "z"], ["b", "y"]]);
+    store.set("hakone103:saves", JSON.stringify([{ name: "a", savedAt: "1", data: "x" }, { name: "b", savedAt: "2", data: "y" }]));
     removeSave(store, "a");
     expect(listSaves(store).map((s) => s.name)).toEqual(["b"]);
     store.set("hakone103:saves", "{broken");

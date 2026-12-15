@@ -44,38 +44,28 @@ export const storage: KeyValue = { get: read, set: write };
 export interface Opened {
   scenario: Scenario;
   notice: string | null;
+  /** 共有リンクから開いた */
+  fromLink: boolean;
   canRestore: boolean;
 }
 
-/** 共有リンクがあればそれを、なければ前回の保存を開く */
+/** 共有リンクがあればそれを、なければ前回の内容を開く */
 export function openScenario(data: Data): Opened {
   const saved = read(STORAGE_KEY);
   const local = saved ? decode(data, saved) : null;
-  if (location.hash.startsWith(HASH_PREFIX)) {
-    const shared = decode(data, location.hash.slice(HASH_PREFIX.length));
-    // 再読み込みで手元の変更が戻らないように、読んだらリンクの中身は消す
-    window.history.replaceState(null, "", location.pathname + location.search);
-    if (shared) {
-      const differs = !!saved && saved !== encode(shared);
-      if (differs) write(BACKUP_KEY, saved);
-      write(STORAGE_KEY, encode(shared));
-      return { scenario: shared, notice: "共有されたシナリオを開きました", canRestore: differs };
-    }
-    return { scenario: local ?? initialScenario(data), notice: "共有リンクを読み取れませんでした", canRestore: false };
-  }
-  return { scenario: local ?? initialScenario(data), notice: null, canRestore: false };
+  const opened = { scenario: local ?? initialScenario(data), notice: null, fromLink: false, canRestore: false };
+  if (!location.hash.startsWith(HASH_PREFIX)) return opened;
+  const shared = decode(data, location.hash.slice(HASH_PREFIX.length));
+  // 再読み込みで手元の変更が戻らないように、読んだらリンクの中身は消す
+  window.history.replaceState(null, "", location.pathname + location.search);
+  if (!shared) return { ...opened, notice: "共有リンクを読み取れませんでした" };
+  const differs = !!saved && saved !== encode(shared);
+  if (differs) write(BACKUP_KEY, saved);
+  write(STORAGE_KEY, encode(shared));
+  return { scenario: shared, notice: "共有されたシナリオを開きました", fromLink: true, canRestore: differs };
 }
 
 export const save = (scenario: Scenario): void => write(STORAGE_KEY, encode(scenario));
-
-/** 別のシナリオに切り替える前に、いまの入力を退避する */
-export function replaceScenario(next: Scenario): boolean {
-  const saved = read(STORAGE_KEY);
-  const differs = !!saved && saved !== encode(next);
-  if (differs) write(BACKUP_KEY, saved);
-  save(next);
-  return differs;
-}
 
 export function restoreBackup(data: Data): Scenario | null {
   const text = read(BACKUP_KEY);

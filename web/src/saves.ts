@@ -1,4 +1,4 @@
-/** 名前付きの保存と、入力タイムの履歴。保存先は localStorage のような文字列の入れ物 */
+/** 入力タイムの履歴と、以前の端末内保存（移行用）。保存先は localStorage のような文字列の入れ物 */
 
 export interface KeyValue {
   get(key: string): string | null;
@@ -33,12 +33,6 @@ export const cleanName = (name: string): string => name.trim().slice(0, NAME_MAX
 
 export function listSaves(store: KeyValue): Saved[] {
   return parse<unknown[]>(store.get(SAVES_KEY), [], Array.isArray).filter(isSaved);
-}
-
-/** 同じ名前があれば上書きする。新しいものが上 */
-export function putSave(store: KeyValue, saved: Saved): void {
-  const others = listSaves(store).filter((s) => s.name !== saved.name);
-  store.set(SAVES_KEY, JSON.stringify([saved, ...others]));
 }
 
 export function removeSave(store: KeyValue, name: string): void {
