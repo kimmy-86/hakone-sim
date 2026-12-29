@@ -2,7 +2,7 @@
 import { h } from "../dom";
 import { formatPb, formatTime, isSectionTime, parseDigits, PB_RANGE } from "../format";
 import { bestPb, PB_KEYS, PB_LABEL, predict } from "../predict";
-import { assign, autoAssign, fill, lastRun, lastTime, missingSlots, playerOf, recalculate } from "../scenario";
+import { applyOfficial, assign, autoAssign, fill, lastRun, lastTime, missingSlots, playerOf, recalculate } from "../scenario";
 import { recentTimes, rememberTime } from "../saves";
 import { storage } from "../store";
 import type { Data, PbKey, Player, Scenario, Team } from "../types";
@@ -15,6 +15,8 @@ export interface InputContext {
   changed: () => void;
   /** 見るだけ。入力欄やボタンを出さない */
   locked: boolean;
+  /** 公式の区間エントリーを、予想の複製に反映する。見るだけでも使える */
+  official: () => void;
 }
 
 let selected: string | null = null;
@@ -27,10 +29,12 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
   const chips = h("div", { class: "chips", role: "tablist" });
   const body = h("div", {});
   const status = h("div", { class: "status" });
+  let redrawOfficial = (): void => {};
 
   const commit = (): void => {
     ctx.changed();
     drawStatus();
+    redrawOfficial();
   };
 
   function drawStatus(): void {
@@ -274,11 +278,28 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
     ),
   );
 
+  const officialButton = (): HTMLElement | null => {
+    if (!Object.keys(data.official ?? {}).length) return null;
+    const done = applyOfficial(data, scenario).changed === 0;
+    return h(
+      "button",
+      { class: "wide official", disabled: done, onclick: ctx.official },
+      done ? "✓ 区間エントリー反映済み" : "区間エントリー（12/29発表）を反映",
+    );
+  };
+  let official = officialButton();
+  redrawOfficial = () => {
+    const next = officialButton();
+    if (official && next) official.replaceWith(next);
+    official = next;
+  };
+
   root.replaceChildren(
+    ...(official ? [official] : []),
     chips,
     status,
     body,
-    h("p", { class: "muted" }, "初期の区間配置は予想です。公式の区間エントリーは12月29日に発表されます。"),
+    h("p", { class: "muted" }, "初期の区間配置は予想です。公式の区間エントリー（12/29発表）は上のボタンで反映できます。"),
   );
   drawTeam();
   drawStatus();

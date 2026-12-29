@@ -13,7 +13,7 @@ async function json<T>(name: string, fallback?: T): Promise<T> {
 }
 
 export async function loadData(): Promise<Data> {
-  const [teams, players, model, course, lineup, history, lastYear] = await Promise.all([
+  const [teams, players, model, course, lineup, history, lastYear, official] = await Promise.all([
     json<Data["teams"]>("teams.json"),
     json<Data["players"]>("entries.json"),
     json<Data["model"]>("model.json"),
@@ -21,8 +21,9 @@ export async function loadData(): Promise<Data> {
     json<Data["lineup"]>("lineup.json", {}),
     json<Data["history"]>("history.json", {}),
     json<Data["lastYear"]>("lastyear.json", {}),
+    json<NonNullable<Data["official"]>>("official.json", {}),
   ]);
-  return { teams, players, model, course, lineup, history, lastYear };
+  return { teams, players, model, course, lineup, history, lastYear, official };
 }
 
 const read = (key: string): string | null => {

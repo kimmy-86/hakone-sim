@@ -4,7 +4,7 @@ import { elevationAt, nextMark, stackLevels } from "./elevation";
 import { predict } from "./predict";
 import { listSaves, recentTimes, rememberTime, removeSave, type KeyValue } from "./saves";
 import { cumulativeKm, distanceAt, elapsedAt, simulate, standings, type Entry } from "./race";
-import { assign, autoAssign, decode, encode, fill, initialScenario, missingSlots, shiftTimes } from "./scenario";
+import { applyOfficial, assign, autoAssign, decode, encode, fill, initialScenario, missingSlots, shiftTimes } from "./scenario";
 import type { Course, Data, Player, Team } from "./types";
 
 const course: Course = {
@@ -151,6 +151,45 @@ describe("予想とシナリオ", () => {
     s.overrides["1-1"] = { pbHalf: 3600 };
     fill(data, s, data.teams[0]!, "std");
     expect(s.slots["1"]![0]!.time).toBe(3790);
+  });
+
+  describe("区間エントリーの反映", () => {
+    const withOfficial: Data = {
+      ...data,
+      official: { "1": Array.from({ length: 10 }, (_, i) => `1-${i + 1}`) },
+    };
+    const start = () => {
+      const s = initialScenario(withOfficial);
+      const t = withOfficial.teams[0]!;
+      assign(withOfficial, s, t, 1, "1-1");
+      assign(withOfficial, s, t, 2, "1-3");
+      assign(withOfficial, s, t, 3, "1-11");
+      s.slots["1"]![0]!.time = 3700;
+      s.slots["1"]![0]!.source = "manual";
+      s.slots["1"]![1]!.source = "fast";
+      s.slots["1"]![2]!.time = 3900;
+      s.slots["1"]![2]!.source = "manual";
+      s.overrides["1-5"] = { pbHalf: 3600 };
+      return s;
+    };
+
+    it("元の予想は変えない", () => {
+      const s = start();
+      const before = encode(s);
+      applyOfficial(withOfficial, s);
+      expect(encode(s)).toBe(before);
+    });
+
+    it("タイムと持ちタイムの上書きを引き継ぐ", () => {
+      const out = applyOfficial(withOfficial, start());
+      const slots = out.scenario.slots["1"]!;
+      expect(slots.map((v) => v.player)).toEqual(withOfficial.official!["1"]);
+      expect(slots[0]).toEqual({ player: "1-1", time: 3700, source: "manual" });
+      expect(slots[2]!.source).toBe("fast");
+      expect(out.scenario.overrides["1-5"]).toEqual({ pbHalf: 3600 });
+      expect([out.changed, out.lost]).toEqual([9, 1]);
+      expect(applyOfficial(withOfficial, out.scenario).changed).toBe(0);
+    });
   });
 
   describe("昨年の記録", () => {

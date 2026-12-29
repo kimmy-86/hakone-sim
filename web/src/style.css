@@ -104,6 +104,7 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .wide { width: 100%; }
 
 /* 予想入力 */
+.official { margin-top: 8px; font-weight: 700; border-color: var(--accent); }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; position: sticky; top: var(--bar); z-index: 10; background: var(--bg); }
 .chips button { flex: 0 0 auto; min-width: 68px; border-bottom: 4px solid var(--team); line-height: 1.2; }
 .chips button small { display: block; }

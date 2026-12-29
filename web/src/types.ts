@@ -68,6 +68,8 @@ export interface Data {
   course: Course;
   /** 区間エントリーがある場合の初期配置（大学ID → 1〜10区の選手ID） */
   lineup: Record<string, (string | null)[]>;
+  /** 公式の区間エントリー（大学ID → 1〜10区の選手ID）。「反映」ボタンで使う */
+  official?: Record<string, string[]>;
   /** 選手ID → 過去の箱根の出走記録 */
   history: Record<string, PastRun[]>;
   /** 大学ID → 前回大会の1〜10区。出場していない大学は含まない */

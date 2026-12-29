@@ -112,6 +112,38 @@ export function autoAssign(data: Data, scenario: Scenario, team: Team): void {
   recalculate(data, scenario);
 }
 
+export interface Applied {
+  scenario: Scenario;
+  /** 選手が変わる区間の数 */
+  changed: number;
+  /** 引き継がれない手入力タイムの数 */
+  lost: number;
+}
+
+/**
+ * 公式の区間エントリーを反映した写しを作る。元の scenario は変えない。
+ * 同じ区間の同じ選手はそのまま。区間が変わる選手は再計算し、最速を選んでいれば最速のままにする。
+ */
+export function applyOfficial(data: Data, scenario: Scenario): Applied {
+  const next = structuredClone(scenario);
+  let changed = 0;
+  let lost = 0;
+  for (const team of data.teams) {
+    const before = scenario.slots[team.id]!;
+    data.official?.[team.id]?.forEach((playerId, i) => {
+      const old = before[i]!;
+      if (old.player === playerId || !playerOf(data, team.id, playerId)) return;
+      const slot = next.slots[team.id]![i]!;
+      setPlayer(data, slot, i + 1, playerId);
+      if (before.find((s) => s.player === playerId)?.source === "fast") slot.source = "fast";
+      changed += 1;
+      if (old.source === "manual") lost += 1;
+    });
+  }
+  recalculate(data, next);
+  return { scenario: next, changed, lost };
+}
+
 /** 指定した大学の区間タイムを delta 秒ずらす（手入力の扱いになる）。変えた大学の数を返す */
 export function shiftTimes(scenario: Scenario, teamIds: string[], section: number, delta: number): number {
   let count = 0;

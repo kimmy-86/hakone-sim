@@ -2,7 +2,7 @@ import "./style.css";
 import { SHARED_URL } from "./config";
 import { h } from "./dom";
 import { createApi, post, type RemoteDoc } from "./remote";
-import { decode, encode, initialScenario, missingSlots, recalculate } from "./scenario";
+import { applyOfficial, decode, encode, initialScenario, missingSlots, recalculate } from "./scenario";
 import { loadData, openScenario, restoreBackup, save, storage } from "./store";
 import { Sync } from "./sync";
 import type { Scenario } from "./types";
@@ -144,6 +144,50 @@ async function start(app: HTMLElement): Promise<void> {
     void sync.publish(name);
     redraw();
     notify(`「${name}」を作りました。ここからの変更はこちらに保存します。`);
+  }
+
+  const OFFICIAL_SUFFIX = " 区間エントリー";
+
+  /** 注意を出してから、いまの予想を複製して、複製の方に区間エントリーを反映する */
+  function confirmOfficial(): void {
+    const { changed: count, lost } = applyOfficial(data, scenario);
+    const name = sync.doc?.name;
+    const { close } = sheet(
+      "区間エントリーを反映",
+      h("p", {}, h("strong", {}, "予想を複製します。")),
+      h("p", {}, `区間エントリーは複製した方に反映します。${name ? `元の予想「${name}」` : "いまの内容"}は変わりません。`),
+      h("ul", {},
+        h("li", {}, `選手が変わる区間: ${count}`),
+        h("li", {}, `引き継がない手入力タイム: ${lost}（元の予想には残ります）`),
+        h("li", {}, "同じ区間の同じ選手のタイムと、直した持ちタイムは引き継ぎます")),
+      h("button", { class: "primary wide", onclick: () => { close(); void reflectOfficial(); } }, "複製して反映する"),
+    );
+  }
+
+  async function reflectOfficial(): Promise<void> {
+    // 元の予想を保存できていないうちは、移らない
+    if (!sync.doc && encode(scenario) !== encode(initialScenario(data))) void sync.publish(autoName());
+    if (!(await sync.flush())) {
+      notify("元の予想を保存できなかったので、反映しませんでした。画面上の帯を確かめてください。");
+      return;
+    }
+    const doc = sync.doc;
+    const base = (doc?.name ?? autoName()).replace(/ 区間エントリー( \d+)?$/, "");
+    const stem = `${base.slice(0, NAME_MAX - OFFICIAL_SUFFIX.length - 4)}${OFFICIAL_SUFFIX}`;
+    let used: string[] = [];
+    try {
+      used = (await api.list()).saves.map((v) => v.name);
+    } catch {
+      // 一覧が取れなければ、同じ名前になることを許して続ける
+    }
+    let name = stem;
+    for (let n = 2; used.includes(name); n++) name = `${stem} ${n}`;
+    if (sync.doc !== doc) return;
+    use(applyOfficial(data, scenario).scenario);
+    baseline = encode(scenario);
+    void sync.publish(name);
+    redraw();
+    notify(`複製して「${name}」を作り、区間エントリーを反映しました。`);
   }
 
   /** 開いた後の変更を新しい予想に移し、元の予想は開いた時点に戻す */
@@ -309,7 +353,7 @@ async function start(app: HTMLElement): Promise<void> {
     window.scrollTo(0, 0);
 
     if (tab === "input") {
-      renderInput(view, { data, scenario, changed: () => changed(), locked: locked() });
+      renderInput(view, { data, scenario, changed: () => changed(), locked: locked(), official: confirmOfficial });
       return;
     }
     const race = buildRace(data, scenario);

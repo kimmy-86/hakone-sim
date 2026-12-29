@@ -89,9 +89,19 @@ git push
 
 `16名エントリーにいない選手` と出たら、名前の字（髙/高、﨑/崎 など）を確かめる。
 
+### 「区間エントリーを反映」ボタン
+
+公式の区間エントリーPDFを `data/raw/103/section_entry.pdf` に置いて実行し、`web/public/data/official.json` をコミットする。
+
+```
+uv run python -m pipeline.official_lineup
+```
+
+ボタンを押すと予想を複製し、複製の方にこの名簿を反映する。元の予想と、新しく作る予想の初期配置（`lineup.json`）は変わらない。
+
 ### 当日変更（1/2 往路、1/3 復路）
 
-発表は当日の朝。変更のあった区間の `runner` を書き換え（補員の名前にする）、上と同じコマンドで push する。
+発表は当日の朝。`web/public/data/official.json` の該当区間の選手IDを補員のIDに書き換えて push する（IDは `entries.json`）。画面ではもう一度ボタンを押す。
 公開まで数分かかる。
 
 ### 更新が画面に出ないとき
