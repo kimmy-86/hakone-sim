@@ -2,7 +2,7 @@
 import { h } from "../dom";
 import { formatPb, formatTime, isSectionTime, parseDigits, PB_RANGE } from "../format";
 import { bestPb, PB_KEYS, PB_LABEL, predict } from "../predict";
-import { applyOfficial, assign, autoAssign, fill, lastRun, lastTime, missingSlots, playerOf, recalculate } from "../scenario";
+import { applyOfficial, applyResults, assign, autoAssign, fill, ineligible, isFixed, lastRun, lastTime, missingSlots, playerOf, recalculate } from "../scenario";
 import { recentTimes, rememberTime } from "../saves";
 import { storage } from "../store";
 import type { Data, PbKey, Player, Scenario, Team } from "../types";
@@ -17,6 +17,8 @@ export interface InputContext {
   locked: boolean;
   /** 公式の区間エントリーを、予想の複製に反映する。見るだけでも使える */
   official: () => void;
+  /** 往路の結果を、予想の複製に反映する */
+  results: () => void;
 }
 
 let selected: string | null = null;
@@ -29,12 +31,12 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
   const chips = h("div", { class: "chips", role: "tablist" });
   const body = h("div", {});
   const status = h("div", { class: "status" });
-  let redrawOfficial = (): void => {};
+  let redrawApply = (): void => {};
 
   const commit = (): void => {
     ctx.changed();
     drawStatus();
-    redrawOfficial();
+    redrawApply();
   };
 
   function drawStatus(): void {
@@ -83,7 +85,9 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
     const team = data.teams.find((t) => t.id === selected)!;
     const refresh = (): void => rows.forEach((r) => r.update());
     const rows = data.course.sections.map((section) =>
-      ctx.locked ? readRow(team, section.section) : sectionRow(team, section.section, refresh));
+      ctx.locked || isFixed(scenario.slots[team.id]![section.section - 1]!)
+        ? readRow(team, section.section)
+        : sectionRow(team, section.section, refresh));
     body.replaceChildren(
       h(
         "div",
@@ -133,7 +137,7 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
   function readRow(team: Team, section: number): { element: HTMLElement; update: () => void } {
     const s = scenario.slots[team.id]![section - 1]!;
     const player = playerOf(data, team.id, s.player);
-    const source = { std: "標準", fast: "最速", last: "昨年", manual: "手入力" };
+    const source = { std: "標準", fast: "最速", last: "昨年", manual: "手入力", result: "結果（確定）" };
     return {
       element: h(
         "section",
@@ -278,24 +282,31 @@ export function renderInput(root: HTMLElement, ctx: InputContext): void {
     ),
   );
 
-  const officialButton = (): HTMLElement | null => {
-    if (!Object.keys(data.official ?? {}).length) return null;
-    const done = applyOfficial(data, scenario).changed === 0;
+  /** 反映ボタン。反映しても何も変わらないときは押せない */
+  const applyButtons = (): HTMLElement => {
+    const button = (show: boolean, done: () => boolean, label: string, doneLabel: string, onclick: () => void) => {
+      if (!show) return null;
+      const off = done();
+      return h("button", { class: "wide official", disabled: off, onclick }, off ? `✓ ${doneLabel}` : label);
+    };
     return h(
-      "button",
-      { class: "wide official", disabled: done, onclick: ctx.official },
-      done ? "✓ 区間エントリー反映済み" : "区間エントリー（12/29発表）を反映",
+      "div",
+      {},
+      button(!!data.results, () => applyResults(data, scenario).changed === 0,
+        "往路の結果（1/2）を反映", "往路の結果を反映済み", ctx.results),
+      button(!!Object.keys(data.official ?? {}).length, () => applyOfficial(data, scenario).changed === 0,
+        "区間エントリー（12/29発表）を反映", "区間エントリー反映済み", ctx.official),
     );
   };
-  let official = officialButton();
-  redrawOfficial = () => {
-    const next = officialButton();
-    if (official && next) official.replaceWith(next);
-    official = next;
+  let buttons = applyButtons();
+  redrawApply = () => {
+    const next = applyButtons();
+    buttons.replaceWith(next);
+    buttons = next;
   };
 
   root.replaceChildren(
-    ...(official ? [official] : []),
+    buttons,
     chips,
     status,
     body,
@@ -339,6 +350,10 @@ function openSheet(
 
   function card(player: Player, usedAt: number, isCurrent: boolean): HTMLElement {
     const p = predict(player, team.name, section, data.model, scenario.overrides);
+    const slots = scenario.slots[team.id]!;
+    // 結果を反映した予想では、往路で走った選手と当日変更で外れた選手は選べない
+    const out = ineligible(data, scenario, team.id).has(player.id);
+    const ran = usedAt > 0 && isFixed(slots[usedAt - 1]!);
     const time = lastTime(data, player.id, section);
     const elsewhere = usedAt > 0 && !isCurrent;
 
@@ -346,14 +361,14 @@ function openSheet(
       "button",
       {
         class: `pick${isCurrent || elsewhere ? "" : " primary"}`,
-        disabled: isCurrent,
+        disabled: isCurrent || out,
         onclick: () => {
           assign(data, scenario, team, section, player.id);
           changed();
           closeSheet();
         },
       },
-      isCurrent ? "✓ 選択中" : elsewhere ? `${usedAt}区と入れ替え` : "この選手にする",
+      ran ? "往路で出走" : out ? "当日変更で交代" : isCurrent ? "✓ 選択中" : elsewhere ? `${usedAt}区と入れ替え` : "この選手にする",
     );
 
     const edit = h(

@@ -3,6 +3,7 @@ import { h } from "../dom";
 import { formatGap, formatTime } from "../format";
 import type { Race } from "../race";
 import type { Data, Scenario } from "../types";
+import { isFixed } from "../scenario";
 import { lastYearLine, playerDetail } from "./playerInfo";
 import { sheet } from "./sheets";
 import { rankText, table } from "./tables";
@@ -56,7 +57,7 @@ export function openTeamSheet(
       ),
       playerDetail(data, scenario, team, section),
       lastYearLine(data, team, section),
-      editTimes ? h("button", { class: "wide", onclick: () => { close(); editTimes(section); } }, `✎ ${section}区のタイムを直す`) : "",
+      editTimes && !isFixed(scenario.slots[teamId]![section - 1]!) ? h("button", { class: "wide", onclick: () => { close(); editTimes(section); } }, `✎ ${section}区のタイムを直す`) : "",
       h("h3", {}, "全区間の比較（行をタップで切り替え）"),
       table(["区", "この予想", "昨年"], rows),
     );

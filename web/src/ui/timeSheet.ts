@@ -2,7 +2,7 @@
 import { h } from "../dom";
 import { formatTime, isSectionTime, parseDigits } from "../format";
 import { rememberTime } from "../saves";
-import { playerOf, shiftTimes } from "../scenario";
+import { isFixed, playerOf, shiftTimes } from "../scenario";
 import { storage } from "../store";
 import type { Data, Scenario, Slot } from "../types";
 import { lastYearLine, playerDetail } from "./playerInfo";
@@ -39,8 +39,10 @@ export function openTimeSheet(data: Data, scenario: Scenario, first: number, cha
           onchange: () => (check.checked ? checked.add(team.id) : checked.delete(team.id)),
         });
         check.checked = checked.has(team.id);
+        check.disabled = isFixed(slot);
         const input = h("input", {
           class: "time",
+          disabled: isFixed(slot),
           inputmode: "numeric",
           autocomplete: "off",
           value: slot.time == null ? "" : formatTime(slot.time),
@@ -101,7 +103,9 @@ export function openTimeSheet(data: Data, scenario: Scenario, first: number, cha
     if (count) touched.add(section);
     message.textContent = count
       ? `${count}大学を${seconds}秒${sign < 0 ? "速く" : "遅く"}しました。`
-      : "対象の大学にチェックを入れてください。";
+      : data.teams.every((t) => isFixed(scenario.slots[t.id]![section - 1]!))
+        ? "この区間は結果で確定しているので変えられません。"
+        : "対象の大学にチェックを入れてください。";
     draw();
   };
 

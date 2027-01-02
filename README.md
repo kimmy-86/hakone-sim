@@ -99,6 +99,16 @@ uv run python -m pipeline.official_lineup
 
 ボタンを押すと予想を複製し、複製の方にこの名簿を反映する。元の予想と、新しく作る予想の初期配置（`lineup.json`）は変わらない。
 
+### 「往路の結果を反映」ボタン
+
+`data/raw/103/day1/` に速報の区間記録（`s020.json`〜`s060.json`）と関東学連の区間記録PDFを置いて実行し、`web/public/data/day1.json` をコミットする。
+
+```
+uv run python -m pipeline.day1_results
+```
+
+ボタンを押すと予想を複製し、複製の方の1〜5区を結果にする。確定した区間は変えられない。
+
 ### 当日変更（1/2 往路、1/3 復路）
 
 発表は当日の朝。`web/public/data/official.json` の該当区間の選手IDを補員のIDに書き換えて push する（IDは `entries.json`）。画面ではもう一度ボタンを押す。

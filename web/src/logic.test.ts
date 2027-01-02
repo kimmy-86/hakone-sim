@@ -4,7 +4,7 @@ import { elevationAt, nextMark, stackLevels } from "./elevation";
 import { predict } from "./predict";
 import { listSaves, recentTimes, rememberTime, removeSave, type KeyValue } from "./saves";
 import { cumulativeKm, distanceAt, elapsedAt, simulate, standings, type Entry } from "./race";
-import { applyOfficial, assign, autoAssign, decode, encode, fill, initialScenario, missingSlots, shiftTimes } from "./scenario";
+import { applyOfficial, applyResults, assign, autoAssign, decode, encode, fill, initialScenario, missingSlots, shiftTimes } from "./scenario";
 import type { Course, Data, Player, Team } from "./types";
 
 const course: Course = {
@@ -189,6 +189,57 @@ describe("予想とシナリオ", () => {
       expect(out.scenario.overrides["1-5"]).toEqual({ pbHalf: 3600 });
       expect([out.changed, out.lost]).toEqual([9, 1]);
       expect(applyOfficial(withOfficial, out.scenario).changed).toBe(0);
+    });
+  });
+
+  describe("往路の結果の反映", () => {
+    const withResults: Data = {
+      ...data,
+      official: { "1": Array.from({ length: 10 }, (_, i) => `1-${i + 1}`) },
+      // 5区は当日変更で 1-5 → 1-11
+      results: {
+        legs: { "1": [["1-1", 3800], ["1-2", 3810], ["1-3", 3820], ["1-4", 3830], ["1-11", 3840]] },
+        order: ["1"],
+      },
+    };
+    const team1 = withResults.teams[0]!;
+    const start = () => {
+      const s = initialScenario(withResults);
+      for (let i = 1; i <= 10; i++) assign(withResults, s, team1, i, `1-${i}`);
+      // 往路で走る 1-11 と、外れる 1-5 を復路に置いた予想
+      assign(withResults, s, team1, 6, "1-11");
+      assign(withResults, s, team1, 7, "1-5");
+      return s;
+    };
+
+    it("元の予想は変えず、1〜5区を結果にし、走れない選手を復路から外す", () => {
+      const s = start();
+      const before = encode(s);
+      const slots = applyResults(withResults, s).scenario.slots["1"]!;
+      expect(encode(s)).toBe(before);
+      expect(slots[4]).toEqual({ player: "1-11", time: 3840, source: "result" });
+      expect(slots[5]!.player).toBe("1-6");
+      expect(slots[6]!.player).toBe("1-7");
+      expect(new Set(slots.map((v) => v.player)).size).toBe(10);
+    });
+
+    it("確定した区間はどの操作でも変わらない", () => {
+      const s = applyResults(withResults, start()).scenario;
+      const fixed = structuredClone(s.slots["1"]!.slice(0, 5));
+      assign(withResults, s, team1, 1, "1-12");
+      assign(withResults, s, team1, 8, "1-1");
+      assign(withResults, s, team1, 8, "1-5");
+      fill(withResults, s, team1, "fast");
+      expect(shiftTimes(s, ["1"], 1, -30)).toBe(0);
+      expect(applyOfficial(withResults, s).scenario.slots["1"]!.slice(0, 5)).toEqual(fixed);
+      expect(s.slots["1"]!.slice(0, 5)).toEqual(fixed);
+      expect(s.slots["1"]![7]!.player).toBe("1-8");
+    });
+
+    it("保存の中のタイムを書き換えても、結果に戻る", () => {
+      const s = applyResults(withResults, start()).scenario;
+      s.slots["1"]![0]!.time = 3000;
+      expect(decode(withResults, encode(s))!.slots["1"]![0]!.time).toBe(3800);
     });
   });
 

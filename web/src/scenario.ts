@@ -10,7 +10,7 @@ export const HASH_PREFIX = "#s=";
 /** 空き区間を仮に埋める順。主要区間から速い選手を置く */
 const AUTO_ORDER = [2, 3, 4, 1, 9, 5, 6, 7, 8, 10];
 // 保存・共有の番号になるので、並びは変えずに後ろへ足す
-const SOURCES: TimeSource[] = ["std", "fast", "manual", "last"];
+const SOURCES: TimeSource[] = ["std", "fast", "manual", "last", "result"];
 
 export const emptySlot = (): Slot => ({ player: null, time: null, source: null });
 
@@ -77,11 +77,67 @@ export function recalculate(data: Data, scenario: Scenario): void {
   }
 }
 
+/** 結果で確定した区間。選手もタイムも変えられない */
+export const isFixed = (slot: Slot): boolean => slot.source === "result";
+
+/** 結果を反映した予想で、残りの区間を走れない選手（往路で出走した選手と、当日変更で外れた選手） */
+export function ineligible(data: Data, scenario: Scenario, teamId: string): Set<string> {
+  const fixed = (scenario.slots[teamId] ?? []).filter(isFixed);
+  if (!fixed.length) return new Set();
+  const entered = data.official?.[teamId]?.slice(0, 5) ?? [];
+  return new Set([...entered, ...fixed.map((s) => s.player!)]);
+}
+
+/** 1〜5区を結果にし、6〜10区に走れない選手がいれば区間エントリーの選手に替える */
+function fixResults(data: Data, scenario: Scenario, team: Team): void {
+  const legs = data.results?.legs[team.id];
+  const slots = scenario.slots[team.id]!;
+  if (!legs) return;
+  legs.forEach(([player, time], i) => (slots[i] = { player, time, source: "result" }));
+  const out = ineligible(data, scenario, team.id);
+  for (let i = legs.length; i < slots.length; i++) {
+    const slot = slots[i]!;
+    if (!slot.player || !out.has(slot.player)) continue;
+    setPlayer(data, slot, i + 1, null);
+    const used = new Set(slots.map((s) => s.player));
+    const entered = data.official?.[team.id]?.[i];
+    const free = (id: string): boolean => !used.has(id) && !out.has(id);
+    const next = entered && free(entered)
+      ? entered
+      : (data.players[team.id] ?? [])
+          .filter((p) => free(p.id))
+          .sort((a, b) => (bestPb(a, data.model, scenario.overrides)?.x ?? Infinity)
+            - (bestPb(b, data.model, scenario.overrides)?.x ?? Infinity))[0]?.id;
+    setPlayer(data, slot, i + 1, next ?? null);
+  }
+}
+
+/** 往路の結果を反映した写しを作る。元の scenario は変えない */
+export function applyResults(data: Data, scenario: Scenario): Applied {
+  const next = structuredClone(scenario);
+  let changed = 0;
+  let lost = 0;
+  for (const team of data.teams) {
+    const before = scenario.slots[team.id]!;
+    fixResults(data, next, team);
+    next.slots[team.id]!.forEach((slot, i) => {
+      const old = before[i]!;
+      const replaced = old.player !== slot.player;
+      const fixedNow = isFixed(slot) && !isFixed(old);
+      if (replaced || fixedNow) changed += 1;
+      if (old.source === "manual" && (replaced || fixedNow)) lost += 1;
+    });
+  }
+  recalculate(data, next);
+  return { scenario: next, changed, lost };
+}
+
 /** 区間の選手を決める。ほかの区間にいる選手を選んだら、2つの区間で入れ替える */
 export function assign(data: Data, scenario: Scenario, team: Team, section: number, playerId: string | null): void {
   const slots = scenario.slots[team.id]!;
   const slot = slots[section - 1]!;
-  if (slot.player === playerId) return;
+  if (isFixed(slot) || slot.player === playerId) return;
+  if (playerId && ineligible(data, scenario, team.id).has(playerId)) return;
   const other = playerId ? slots.findIndex((s) => s.player === playerId) : -1;
   if (other >= 0) setPlayer(data, slots[other]!, other + 1, slot.player);
   setPlayer(data, slot, section, playerId);
@@ -91,7 +147,7 @@ export function assign(data: Data, scenario: Scenario, team: Team, section: numb
 /** 選手が決まっている区間をまとめて埋める。last は前回の記録を優先し、なければ標準 */
 export function fill(data: Data, scenario: Scenario, team: Team, source: "last" | "std" | "fast"): void {
   scenario.slots[team.id]!.forEach((slot, i) => {
-    if (slot.player) slot.source = source === "last" ? defaultSource(data, slot.player, i + 1) : source;
+    if (slot.player && !isFixed(slot)) slot.source = source === "last" ? defaultSource(data, slot.player, i + 1) : source;
   });
   recalculate(data, scenario);
 }
@@ -99,7 +155,7 @@ export function fill(data: Data, scenario: Scenario, team: Team, source: "last" 
 /** 空いている区間に、持ちタイムの良い順で選手を仮に割り当てる */
 export function autoAssign(data: Data, scenario: Scenario, team: Team): void {
   const slots = scenario.slots[team.id]!;
-  const used = new Set(slots.map((s) => s.player));
+  const used = new Set([...slots.map((s) => s.player), ...ineligible(data, scenario, team.id)]);
   const rest = (data.players[team.id] ?? [])
     .filter((p) => !used.has(p.id))
     .map((p) => ({ id: p.id, x: bestPb(p, data.model, scenario.overrides)?.x ?? Infinity }))
@@ -114,7 +170,7 @@ export function autoAssign(data: Data, scenario: Scenario, team: Team): void {
 
 export interface Applied {
   scenario: Scenario;
-  /** 選手が変わる区間の数 */
+  /** 内容が変わる区間の数 */
   changed: number;
   /** 引き継がれない手入力タイムの数 */
   lost: number;
@@ -132,7 +188,8 @@ export function applyOfficial(data: Data, scenario: Scenario): Applied {
     const before = scenario.slots[team.id]!;
     data.official?.[team.id]?.forEach((playerId, i) => {
       const old = before[i]!;
-      if (old.player === playerId || !playerOf(data, team.id, playerId)) return;
+      if (isFixed(old) || old.player === playerId || !playerOf(data, team.id, playerId)) return;
+      if (ineligible(data, scenario, team.id).has(playerId)) return;
       const slot = next.slots[team.id]![i]!;
       setPlayer(data, slot, i + 1, playerId);
       if (before.find((s) => s.player === playerId)?.source === "fast") slot.source = "fast";
@@ -149,7 +206,7 @@ export function shiftTimes(scenario: Scenario, teamIds: string[], section: numbe
   let count = 0;
   for (const id of teamIds) {
     const slot = scenario.slots[id]?.[section - 1];
-    if (!slot || slot.time == null || !isSectionTime(slot.time + delta)) continue;
+    if (!slot || isFixed(slot) || slot.time == null || !isSectionTime(slot.time + delta)) continue;
     slot.time += delta;
     slot.source = "manual";
     count += 1;
@@ -223,6 +280,8 @@ export function decode(data: Data, text: string): Scenario | null {
         source: valid ? (SOURCES[source - 1] ?? "manual") : null,
       };
     });
+    // 結果の区間は、リンクや保存の値ではなく公開している結果を使う
+    if (scenario.slots[team.id]!.some(isFixed)) fixResults(data, scenario, team);
   }
   const known = new Set(Object.values(data.players).flatMap((list) => list.map((p) => p.id)));
   for (const [playerId, values] of Object.entries(rawOverrides ?? {})) {

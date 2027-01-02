@@ -70,6 +70,8 @@ export interface Data {
   lineup: Record<string, (string | null)[]>;
   /** 公式の区間エントリー（大学ID → 1〜10区の選手ID）。「反映」ボタンで使う */
   official?: Record<string, string[]>;
+  /** 往路の結果。legs は大学ID → 1〜5区の [選手ID, 秒]、order は往路の順位順の大学ID */
+  results?: { legs: Record<string, [string, number][]>; order: string[] };
   /** 選手ID → 過去の箱根の出走記録 */
   history: Record<string, PastRun[]>;
   /** 大学ID → 前回大会の1〜10区。出場していない大学は含まない */
@@ -77,7 +79,7 @@ export interface Data {
 }
 
 /** 区間タイムの出どころ。last は前回大会の同じ区間の記録。std / fast は持ちタイムや選手が変わると再計算する */
-export type TimeSource = "std" | "fast" | "manual" | "last";
+export type TimeSource = "std" | "fast" | "manual" | "last" | "result";
 
 export interface Slot {
   player: string | null;

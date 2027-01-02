@@ -2,10 +2,11 @@ import "./style.css";
 import { SHARED_URL } from "./config";
 import { h } from "./dom";
 import { createApi, post, type RemoteDoc } from "./remote";
-import { applyOfficial, decode, encode, initialScenario, missingSlots, recalculate } from "./scenario";
+import { applyOfficial, applyResults, decode, encode, initialScenario, isFixed, missingSlots, recalculate } from "./scenario";
 import { loadData, openScenario, restoreBackup, save, storage } from "./store";
 import { Sync } from "./sync";
 import type { Scenario } from "./types";
+import type { Applied } from "./scenario";
 import { drawDocBar } from "./ui/docBar";
 import { renderInput } from "./ui/input";
 import { buildRace } from "./ui/raceData";
@@ -146,25 +147,48 @@ async function start(app: HTMLElement): Promise<void> {
     notify(`「${name}」を作りました。ここからの変更はこちらに保存します。`);
   }
 
-  const OFFICIAL_SUFFIX = " 区間エントリー";
+  /** 予想を複製して、複製の方に取り込むもの */
+  interface Import {
+    title: string;
+    /** 複製の名前の後ろに付ける */
+    suffix: string;
+    apply: () => Applied;
+    notes: (a: Applied) => string[];
+  }
+  const officialImport: Import = {
+    title: "区間エントリー",
+    suffix: " 区間エントリー",
+    apply: () => applyOfficial(data, scenario),
+    notes: (a) => [
+      `選手が変わる区間: ${a.changed}`,
+      `引き継がない手入力タイム: ${a.lost}（元の予想には残ります）`,
+      "同じ区間の同じ選手のタイムと、直した持ちタイムは引き継ぎます",
+    ],
+  };
+  const resultsImport: Import = {
+    title: "往路の結果",
+    suffix: " 往路結果",
+    apply: () => applyResults(data, scenario),
+    notes: (a) => [
+      "1〜5区は実際の走者とタイムになり、変えられません（5区は速報値）",
+      `引き継がない手入力タイム: ${a.lost}（元の予想には残ります）`,
+      "6〜10区の予想は引き継ぎます。往路で走った選手と当日変更で外れた選手がいる区間だけ、選手を替えます",
+    ],
+  };
 
-  /** 注意を出してから、いまの予想を複製して、複製の方に区間エントリーを反映する */
-  function confirmOfficial(): void {
-    const { changed: count, lost } = applyOfficial(data, scenario);
+  /** 注意を出してから、いまの予想を複製して、複製の方に反映する */
+  function confirmImport(source: Import): void {
     const name = sync.doc?.name;
     const { close } = sheet(
-      "区間エントリーを反映",
+      `${source.title}を反映`,
       h("p", {}, h("strong", {}, "予想を複製します。")),
-      h("p", {}, `区間エントリーは複製した方に反映します。${name ? `元の予想「${name}」` : "いまの内容"}は変わりません。`),
-      h("ul", {},
-        h("li", {}, `選手が変わる区間: ${count}`),
-        h("li", {}, `引き継がない手入力タイム: ${lost}（元の予想には残ります）`),
-        h("li", {}, "同じ区間の同じ選手のタイムと、直した持ちタイムは引き継ぎます")),
-      h("button", { class: "primary wide", onclick: () => { close(); void reflectOfficial(); } }, "複製して反映する"),
+      h("p", {}, `${source.title}は複製した方に反映します。${name ? `元の予想「${name}」` : "いまの内容"}は変わりません。`),
+      h("ul", {}, ...source.notes(source.apply()).map((text) => h("li", {}, text))),
+      h("button", { class: "primary wide", onclick: () => { close(); void reflect(source); } }, "複製して反映する"),
     );
   }
 
-  async function reflectOfficial(): Promise<void> {
+  async function reflect(source: Import): Promise<void> {
     // 元の予想を保存できていないうちは、移らない
     if (!sync.doc && encode(scenario) !== encode(initialScenario(data))) void sync.publish(autoName());
     if (!(await sync.flush())) {
@@ -172,8 +196,8 @@ async function start(app: HTMLElement): Promise<void> {
       return;
     }
     const doc = sync.doc;
-    const base = (doc?.name ?? autoName()).replace(/ 区間エントリー( \d+)?$/, "");
-    const stem = `${base.slice(0, NAME_MAX - OFFICIAL_SUFFIX.length - 4)}${OFFICIAL_SUFFIX}`;
+    const base = (doc?.name ?? autoName()).replace(new RegExp(`${source.suffix}( \\d+)?$`), "");
+    const stem = `${base.slice(0, NAME_MAX - source.suffix.length - 4)}${source.suffix}`;
     let used: string[] = [];
     try {
       used = (await api.list()).saves.map((v) => v.name);
@@ -183,11 +207,11 @@ async function start(app: HTMLElement): Promise<void> {
     let name = stem;
     for (let n = 2; used.includes(name); n++) name = `${stem} ${n}`;
     if (sync.doc !== doc) return;
-    use(applyOfficial(data, scenario).scenario);
+    use(source.apply().scenario);
     baseline = encode(scenario);
     void sync.publish(name);
     redraw();
-    notify(`複製して「${name}」を作り、区間エントリーを反映しました。`);
+    notify(`複製して「${name}」を作り、${source.title}を反映しました。`);
   }
 
   /** 開いた後の変更を新しい予想に移し、元の予想は開いた時点に戻す */
@@ -353,7 +377,7 @@ async function start(app: HTMLElement): Promise<void> {
     window.scrollTo(0, 0);
 
     if (tab === "input") {
-      renderInput(view, { data, scenario, changed: () => changed(), locked: locked(), official: confirmOfficial });
+      renderInput(view, { data, scenario, changed: () => changed(), locked: locked(), official: () => confirmImport(officialImport), results: () => confirmImport(resultsImport) });
       return;
     }
     const race = buildRace(data, scenario);
@@ -374,7 +398,10 @@ async function start(app: HTMLElement): Promise<void> {
         data,
         scenario,
         reset: locked() ? null : () => {
-          scenario = initialScenario(data);
+          // 反映した結果は、最初の配置に戻しても残す
+          const fixed = Object.values(scenario.slots).some((list) => list.some(isFixed));
+          const initial = initialScenario(data);
+          scenario = fixed ? applyResults(data, initial).scenario : initial;
           changed(true);
           show("input");
         },

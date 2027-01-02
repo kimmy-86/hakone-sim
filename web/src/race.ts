@@ -15,6 +15,8 @@ export interface Entry {
   runners: string[];
   /** 1〜10区のタイム（秒） */
   times: number[];
+  /** 往路が確定しているときの公式の順位順。同タイムの順位に使う */
+  arrival?: number;
 }
 
 export type Day = 0 | 1;
@@ -147,7 +149,7 @@ export function simulate(course: Course, entries: Entry[]): Race {
     teams,
     kuriage,
     sectionRanks,
-    outward: rankBy(teams, (t) => t.outward),
+    outward: rankBy(teams, (t) => t.outward, (a, b) => (a.arrival ?? 0) - (b.arrival ?? 0)),
     inbound: rankBy(teams, (t) => t.inbound),
     overall: rankBy(teams, (t) => t.total, tiebreak),
     dayEnd,
